@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>D&amp;A: The Kingdom</title>
+<meta name="claude:search" content="An open world VR game where you play a black gorilla and move by pushing off the ground with your arms, exploring a walled kingdom with a castle, houses and shops. Also playable with keyboard and mouse.">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+html,body{margin:0;height:100%;overflow:hidden;background:#943534;font-family:"Comic Neue","Comic Sans MS",cursive;touch-action:none}
+canvas{display:block}
+#ui{position:fixed;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;color:#1f2340;background:#943534ee}
+h1{margin:0;font-size:24px}p{margin:4px 0;color:#fff;font-size:14px}
+button{font:inherit;font-weight:bold;padding:8px 18px;border:0;border-radius:20px;background:#1f2340;color:#fff}
+</style></head><body>
+<div id="ui"><h1>D&amp;A: THE KINGDOM</h1>
+<p>VR: push your hands against the ground to move. Right stick turns. Computer: WASD to move, drag to look.</p>
+<button id="vr">Checking for VR…</button></div>
+<script src="./three.min.js"></script>
+<script>
+const T=THREE, V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+let FLOOR=-0.45,vrFrames=0;
+const R=new T.WebGLRenderer({antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);R.xr.enabled=true;
+document.body.appendChild(R.domElement);
+const scene=new T.Scene();scene.background=new T.Color(0x8fc6e8);scene.fog=new T.Fog(0x8fc6e8,20,65);
+const cam=new T.PerspectiveCamera(75,innerWidth/innerHeight,.05,80);cam.position.set(0,1.6,0);
+const rig=new T.Group();rig.position.y=FLOOR;rig.add(cam);scene.add(rig);
+scene.add(new T.HemisphereLight(0xffffff,0x556644,1));
+const sun=new T.DirectionalLight(0xffffff,.5);sun.position.set(3,8,4);scene.add(sun);
+
+const mat=c=>new T.MeshLambertMaterial({color:c});
+const FUR=mat(0x1a1213),SKIN=mat(0x776a64),HAND=mat(0x4a4648),DARK=mat(0x0c0909),WHITE=mat(0xeeeae2);
+function ball(p,m,r,x,y,z,sx=1,sy=1,sz=1){const o=new T.Mesh(new T.SphereGeometry(r,20,14),m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);p.add(o);return o}
+function rod(p,m,a,b){const o=new T.Mesh(new T.CylinderGeometry(a,b,1,14),m);p.add(o);return o}
+function stretch(o,a,b){const d=b.clone().sub(a),l=d.length();o.position.copy(a).addScaledVector(d,.5);o.scale.y=l;o.quaternion.setFromUnitVectors(V(0,1,0),d.normalize())}
+
+// The player model from the drawing. Front is -z.
+function head(fur){const h=new T.Group();
+  ball(h,fur,.17,0,0,0,1,1.12,1);
+  ball(h,SKIN,.1,0,-.01,-.11,1,1.15,.65);
+  ball(h,SKIN,.075,0,-.09,-.13,1.05,.8,.8);
+  for(const s of[-1,1]){
+    ball(h,HAND,.05,s*.175,0,0,.6,1,.8);
+    ball(h,WHITE,.028,s*.045,.025,-.166,1.2,.8,.5);
+    ball(h,DARK,.014,s*.043,.025,-.181);
+    ball(h,fur,.04,s*.048,.062,-.145,1.3,.35,.7);
+    ball(h,DARK,.008,s*.014,-.045,-.19);}
+  ball(h,DARK,.04,0,-.105,-.186,1.2,.12,.3);
+  return h}
+function hand(s){const g=new T.Group();
+  ball(g,HAND,.08,0,0,0,1,.55,1.1);
+  for(let i=-1;i<2;i++)ball(g,HAND,.028,i*.045,0,-.1,1,.9,2.2);
+  ball(g,HAND,.03,-s*.085,0,-.02,1.8,.9,1);
+  return g}
+function gorilla(tint){const g=new T.Group(),fur=tint?mat(tint):FUR;
+  g.head=head(fur);g.body=new T.Group();g.add(g.head,g.body);
+  ball(g.body,fur,.17,0,-.34,.04,1.15,1,.7);
+  const belly=rod(g.body,fur,.15,.1);belly.scale.y=.38;belly.position.set(0,-.52,.04);
+  g.hands=[-1,1].map(s=>{const h=hand(s);g.add(h);return h});
+  g.arms=[0,1].map(()=>[rod(g,fur,.075,.062),rod(g,fur,.062,.05)]);
+  g.pose=()=>{g.body.position.copy(g.head.position);g.body.rotation.y=g.head.rotation.y;
+    if(g.back)g.body.position.add(g.back.clone().applyQuaternion(g.body.quaternion));
+    [-1,1].forEach((s,i)=>{const a=V(s*.19,-.27,.04).applyQuaternion(g.body.quaternion).add(g.body.position),b=g.hands[i].position,
+      e=a.clone().lerp(b,.5).add(V(s*.08,-.06,0).applyQuaternion(g.body.quaternion));
+      stretch(g.arms[i][0],a,e);stretch(g.arms[i][1],e,b)})};
+  return g}
+
+// Hitboxes: [x, z, half width, half depth, height]
+const solids=[];
+const hits=(p,r,[x,z,hx,hz,h,y0])=>Math.abs(p.x-x)<hx+r&&Math.abs(p.z-z)<hz+r&&p.y<h+r&&p.y>y0-r;
+const solid=(x,z,hx,hz,h)=>solids.push([x,z,hx,hz,h,0]);
+function inSolid(p,r){return p.y<r||solids.some(b=>hits(p,r,b))}
+function pushOut(p,r){for(const q of solids){if(!hits(p,r,q))continue;const[x,z,hx,hz,h,y0]=q;
+    const a=hx+r-Math.abs(p.x-x),b=hz+r-Math.abs(p.z-z),c=h+r-p.y,e=y0>0?p.y-y0+r:1e9,low=Math.min(a,b,c,e);
+    if(low===c)p.y+=c;else if(low===e)p.y-=e;else if(low===a)p.x+=p.x<x?-a:a;else p.z+=p.z<z?-b:b}
+  if(p.y<r)p.y=r;return p}
+// Kingdom
+const grass=mat(0x5f8a45),paving=mat(0x9b9589),stone=mat(0x8a8a90),dstone=mat(0x6c6c74),timber=mat(0x6b4a2f),
+  leaf=mat(0x2f6b3a),red=mat(0x943534),blue=mat(0x2f4a7a),cream=mat(0xe4d5b0),gold=mat(0xd6a62c),black=mat(0x222026);
+function flat(w,d,m,x,y,z){const o=new T.Mesh(new T.PlaneGeometry(w,d),m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);scene.add(o)}
+flat(130,130,grass,0,0,0);flat(60,60,paving,0,.01,0);
+function block(x,z,w,d,y0,y1,m){const o=new T.Mesh(new T.BoxGeometry(w,y1-y0,d),m);o.position.set(x,(y0+y1)/2,z);scene.add(o);
+  solids.push([x,z,w/2,d/2,y1,y0])}
+function cone(x,y,z,r,h,m,n){const o=new T.Mesh(new T.ConeGeometry(r,h,n),m);o.position.set(x,y+h/2,z);o.rotation.y=Math.PI/4;scene.add(o)}
+// outer stone walls, open gate to the south
+block(0,-30,61,1,0,5,stone);block(-30,0,1,60,0,5,stone);block(30,0,1,60,0,5,stone);
+for(const t of[-1,1])block(t*16.75,30,27.5,1,0,5,stone);
+block(0,30,6,1,4,5,stone);
+for(let i=-30;i<=30;i+=4)for(const[x,z]of[[i,-30],[i,30],[-30,i],[30,i]])block(x,z,.9,.9,5,5.7,dstone);
+function tower(x,z,h){block(x,z,3,3,0,h,dstone);cone(x,h,z,2.6,3,blue,4)}
+for(const x of[-30,30])for(const z of[-30,30])tower(x,z,7);
+// castle with its doors open
+for(const t of[-1,1]){block(t*8,-20,1,12,0,8,stone);block(t*5.25,-14,4.5,1,0,8,stone);
+  block(t*2.65,-12.4,.25,2.3,0,4.5,timber);tower(t*8,-14,11);tower(t*8,-26,13)}
+block(0,-26,16,1,0,8,stone);block(0,-14,6,1,4.5,8,stone);
+flat(4,13,red,0,.02,-19);
+block(0,-24.5,3,2,0,.5,dstone);block(0,-24.6,1.3,1,.5,1.1,gold);block(0,-25.1,1.3,.3,.5,2.6,gold);
+function house(x,z,i){const f=x<0?1:-1;block(x,z,3.2,3.2,0,2.8,i%3?cream:stone);cone(x,2.8,z,2.6,1.8,i%2?red:blue,4);
+  block(x+f*1.62,z,.08,.9,0,1.7,timber);for(const t of[-1,1])block(x+f*1.62,z+t,.08,.6,1.2,1.9,black)}
+let n=0;for(const x of[-23,-14,14,23])for(const z of[-22,-13,-4,5,14,23])house(x,z,n++);
+function shop(x,z,i){const f=x<0?1:-1,c=i%2?red:blue;
+  block(x+f*.8,z,.6,2.6,0,.9,timber);block(x-f*1,z,.3,2.6,0,2.4,timber);
+  for(const t of[-1,1])block(x+f*1,z+t*1.25,.14,.14,0,2.4,timber);
+  block(x,z,2.6,2.9,2.4,2.65,c);
+  for(let k=-2;k<3;k++)ball(scene,[gold,red,leaf][(k+i+6)%3],.17,x+f*.8,1.07,z+k*.45)}
+let m=0;for(const x of[-6.5,6.5])for(const z of[-7,6,13,21])shop(x,z,m++);
+for(let i=0;i<60;i++){const a=i*2.4,r=34+(i*37%24),x=Math.cos(a)*r,z=Math.sin(a)*r;
+  if(Math.max(Math.abs(x),Math.abs(z))>33){block(x,z,.5,.5,0,3,timber);ball(scene,leaf,1.3,x,3.6,z)}}
+
+const me=gorilla();me.back=V(0,-.12,.18);scene.add(me);
+// Mirror on your right: a flipped copy of you behind a glass frame
+const MX=2.5;solid(MX,0,.08,1.55,2.25);const twin=gorilla();scene.add(twin);
+const wood=mat(0x6b4a2f);
+for(const z of[-1.5,1.5]){const o=rod(scene,wood,.07,.07);o.scale.y=2.2;o.position.set(MX,1.1,z)}
+for(const y of[.03,2.2]){const o=rod(scene,wood,.07,.07);o.scale.y=3;o.rotation.x=Math.PI/2;o.position.set(MX,y,0)}
+const glass=new T.Mesh(new T.PlaneGeometry(3,2.2),new T.MeshBasicMaterial({color:0xcfefff,transparent:true,opacity:.18,depthWrite:false,side:T.DoubleSide}));
+glass.rotation.y=-Math.PI/2;glass.position.set(MX,1.1,0);scene.add(glass);
+
+const grips=[0,1].map(i=>{const g=R.xr.getControllerGrip(i);rig.add(g);
+  g.addEventListener('connected',e=>{g.src=e.data});g.addEventListener('disconnected',()=>g.src=null);return g});
+const keys={};onkeydown=e=>keys[e.code]=1;onkeyup=e=>keys[e.code]=0;
+let yaw=0,pitch=0,snap=true;const vel=V(),el=R.domElement;
+el.onpointermove=e=>{if(e.buttons){yaw-=e.movementX*.005;pitch=T.MathUtils.clamp(pitch-e.movementY*.005,-1.3,1.3)}};
+
+const btn=document.getElementById('vr'),ui=document.getElementById('ui');
+const noVR=()=>{btn.textContent='VR not available here';btn.disabled=true};
+if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>{if(!ok)return noVR();btn.textContent='Enter VR';
+  btn.onclick=()=>navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']}).then(s=>{
+    ui.hidden=true;s.addEventListener('end',()=>ui.hidden=false);R.xr.setSession(s)}).catch(noVR)}).catch(noVR);else noVR();
+
+/* Locomotion ported to JavaScript and adapted from GorillaLocomotion, https://github.com/Another-Axiom/GorillaLocomotion
+MIT License
+Copyright (c) 2021 Another-Axiom
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
+const RAD=.06,ARM=1.5,JUMP=1.1,MAXJUMP=6.5,LIMIT=.4,SLIDE=.03;
+let last=null,was=[false,false];const hist=[],lastRig=V();
+function collide(a,b,slide){if(!inSolid(b,RAD))return null;
+  if(inSolid(a,RAD-.005))return pushOut(a.clone(),RAD);
+  let lo=0,hi=1;for(let k=0;k<12;k++){const m=(lo+hi)/2;if(inSolid(a.clone().lerp(b,m),RAD))hi=m;else lo=m}
+  const c=a.clone().lerp(b,lo),d=c.clone().lerp(b,slide);d.y=c.y;return inSolid(d,RAD)?c:d}
+function gorillaStep(raw,head,dt,gr){
+  const reach=()=>raw.map(h=>h.clone().sub(head).multiplyScalar(1.3).clampLength(0,ARM).add(head));
+  vel.y-=9.8*dt;const fall=vel.clone().multiplyScalar(dt);if(rig.position.y+fall.y<FLOOR){fall.y=FLOOR-rig.position.y;vel.y=0}
+  rig.position.add(fall);head.add(fall);raw.forEach(h=>h.add(fall));
+  let cur=reach();if(!last){last=cur.map(h=>h.clone());lastRig.copy(rig.position)}
+  const move=V(),hit=[false,false];
+  cur.forEach((h,i)=>{const t=h.clone();t.y-=19.6*dt*dt;const f=collide(last[i],t,SLIDE);
+    if(f){move.add((was[i]?last[i]:f).clone().sub(h));hit[i]=true;vel.set(0,0,0)}});
+  if((hit[0]||was[0])&&(hit[1]||was[1]))move.multiplyScalar(.5);
+  if(rig.position.y+move.y<FLOOR)move.y=FLOOR-rig.position.y;
+  rig.position.add(move);head.add(move);raw.forEach(h=>h.add(move));cur=reach();
+  const both=(hit[0]||was[0])&&(hit[1]||was[1]);
+  cur.forEach((h,i)=>{const f=collide(last[i],h,both?.001:SLIDE);
+    if(f){if(!was[i]){const a=gr[i].src&&gr[i].src.gamepad&&gr[i].src.gamepad.hapticActuators;if(a&&a[0])a[0].pulse(.5,35)}
+      hit[i]=true;last[i].copy(f)}else last[i].copy(h);
+    if(hit[i]&&h.distanceTo(last[i])>1){last[i].copy(h);hit[i]=false}});
+  hist.push(rig.position.clone().sub(lastRig).divideScalar(dt));if(hist.length>8)hist.shift();lastRig.copy(rig.position);
+  if(hit[0]||hit[1]){const avg=V();hist.forEach(v=>avg.add(v));avg.divideScalar(8);
+    if(avg.length()>LIMIT)vel.copy(avg.multiplyScalar(JUMP).clampLength(0,MAXJUMP))}
+  was=hit;return cur.map(h=>pushOut(h.clone(),RAD))} // hands you see follow your controllers
+function turnState(a){const up=V(0,1,0);vel.applyAxisAngle(up,a);hist.forEach(v=>v.applyAxisAngle(up,a));last=null}
+
+const clock=new T.Clock();
+R.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),.05),vr=R.xr.isPresenting;
+  const c=vr?R.xr.getCamera(cam):cam;
+  if(!vr){cam.position.set(0,1.6,0);cam.rotation.set(pitch,yaw,0,'YXZ')}
+  // Standing height: 15 frames into VR, lower your view to gorilla height so your hands reach the ground
+  if(!vr){vrFrames=0;FLOOR=-.45}else if(++vrFrames===15){FLOOR=Math.min(0,1-cam.position.y);rig.position.y=FLOOR;vel.set(0,0,0);last=null;hist.length=0}
+  rig.updateMatrixWorld(true);
+  let headPos,q=new T.Quaternion();
+  const local=vr?c:cam;headPos=V().setFromMatrixPosition(local.matrixWorld);q.setFromRotationMatrix(local.matrixWorld);
+  const hy=new T.Euler().setFromQuaternion(q,'YXZ').y;
+  let hands;const hq=[0,1].map(()=>new T.Quaternion().setFromAxisAngle(V(0,1,0),hy));
+  if(vr){
+    hands=grips.map(g=>g.getWorldPosition(V()));
+    // put left hand first
+    const order=grips[0].src&&grips[0].src.handedness==='right'?[1,0]:[0,1];
+    hands=order.map(i=>hands[i]);
+    order.forEach((gi,i)=>{const t=i?1:-1; // wrists: hands tilt and twist with the controllers
+      grips[gi].getWorldQuaternion(hq[i]).multiply(new T.Quaternion().setFromEuler(new T.Euler(-.6,0,-t*Math.PI/2)))});
+    hands=gorillaStep(hands,headPos,dt,order.map(i=>grips[i]));
+    const s=R.xr.getSession(),right=[...s.inputSources].find(i=>i.handedness==='right');
+    const x=right&&right.gamepad?right.gamepad.axes[2]||0:0;
+    if(Math.abs(x)<.3)snap=true;else if(snap&&Math.abs(x)>.7){snap=false;const a=-Math.sign(x)*Math.PI/6,
+      o=rig.position.clone().sub(headPos).applyAxisAngle(V(0,1,0),a);
+      rig.position.set(headPos.x+o.x,rig.position.y,headPos.z+o.z);rig.rotation.y+=a;turnState(a);lastRig.copy(rig.position)}
+  }else{
+    const f=(keys.KeyW?1:0)-(keys.KeyS?1:0),r=(keys.KeyD?1:0)-(keys.KeyA?1:0);
+    const d=V(r,0,-f).applyAxisAngle(V(0,1,0),yaw).clampLength(0,1);
+    rig.position.addScaledVector(d,3.5*dt);headPos.addScaledVector(d,3.5*dt);
+    const w=f||r?Math.sin(clock.elapsedTime*9)*.2:0;
+    hands=[-1,1].map(s=>V(s*.38,-.42,-.55+s*w).applyAxisAngle(V(0,1,0),yaw).add(headPos));
+  }
+  if(rig.position.y<FLOOR){rig.position.y=FLOOR;vel.y=Math.max(0,vel.y)}
+  if(rig.position.y===FLOOR){vel.x*=1-4*dt;vel.z*=1-4*dt}
+  const flat=Math.hypot(rig.position.x,rig.position.z);if(flat>60){rig.position.x*=60/flat;rig.position.z*=60/flat}
+
+  // body hitbox
+  const out=pushOut(headPos.clone(),.25).sub(headPos);rig.position.add(out);headPos.add(out);
+  hands.forEach(h=>pushOut(h.add(out),RAD));
+  me.head.position.copy(headPos);me.head.rotation.y=hy;me.head.visible=false;
+  me.hands.forEach((h,i)=>{h.position.copy(hands[i]);h.quaternion.copy(hq[i])});me.pose();
+  const flip=p=>V(2*MX-p.x,p.y,p.z);
+  twin.visible=headPos.x<MX&&headPos.x>MX-6&&Math.abs(headPos.z)<2.5;
+  twin.head.position.copy(flip(headPos));twin.head.rotation.y=-hy;
+  twin.hands.forEach((h,i)=>{h.position.copy(flip(hands[1-i]));const r=hq[1-i];h.quaternion.set(r.x,-r.y,-r.z,r.w)});twin.pose();
+
+  R.render(scene,cam);
+});
+onresize=()=>{if(R.xr.isPresenting)return;cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();R.setSize(innerWidth,innerHeight)};
+</script></body></html>
