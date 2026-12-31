@@ -149,7 +149,22 @@ for(const t of[-1,1]){block(t*8,-20,1,12,0,8,stone);block(t*5.25,-14,4.5,1,0,8,s
 block(0,-26,16,1,0,8,stone);block(0,-14,6,1,4.5,8,stone);
 flat(4,13,red,0,.02,-19);
 block(0,-24.5,3,2,0,.5,dstone);block(0,-24.6,1.3,1,.5,1.1,gold);block(0,-25.1,1.3,.3,.5,2.6,gold);
-const parts=new Map(),tables=[];
+const parts=new Map(),tables=[],doors=[];
+function door(x,z,w,f){const hx=x+f*(w/2-.125),hz=z-.7,pivot=new T.Group();pivot.position.set(hx,0,hz);scene.add(pivot);
+  const part=(m,a,b,c,py,pz)=>{const o=new T.Mesh(new T.BoxGeometry(a,b,c),m);o.position.set(0,py,pz);pivot.add(o)};
+  part(timber,.12,2.02,1.37,1.03,.7);for(const y of[.45,1.6])part(iron_,.14,.1,1.3,y,.68);part(gold,.26,.09,.09,1,1.2);
+  const d={pivot,f,open:false,
+    shut:{box:[hx,z,.06,.7,2.04,0],handle:V(hx,1,hz+1.2)},
+    swung:{box:[hx+f*.7,hz,.7,.06,2.04,0],handle:V(hx+f*1.2,1,hz)}};
+  d.hit=[...d.shut.box];solids.push(d.hit);doors.push(d)}
+// open or shut the nearest door within reach; never shut one onto the player
+function useDoor(at,reach,body){let best=null,near=reach;
+  for(const d of doors){const q=(d.open?d.swung:d.shut).handle,dist=at.distanceTo(q);if(dist<near){near=dist;best=d}}
+  if(!best)return false;const next=best.open?best.shut:best.swung;
+  const inWay=[0,.45].some(k=>hits(V(body.x,body.y-k,body.z),.27,next.box));
+  if(!inWay){best.open=!best.open;best.hit.splice(0,6,...next.box)}
+  return true}
+const iron_=mat(0x171315);
 function put(geo,m,x,y,z){const g=geo.toNonIndexed();g.translate(x,y,z);if(!parts.has(m))parts.set(m,[]);parts.get(m).push(g)}
 function box(x,z,w,d,y0,y1,m,hard){const h=y1-y0,geo=new T.BoxGeometry(w,h,d);tileUV(geo,[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]]);
   put(geo,m,x,(y0+y1)/2,z);if(hard)solids.push([x,z,w/2,d/2,y1,y0])}
@@ -167,6 +182,7 @@ function house(x,z,i){const f=x<0?1:-1,w=4.4+(i*7%5)*.4,d=4.2+(i*3%5)*.45,h=2.5+
   B(0,0,w-.5,d-.5,.012,.02,timber); // floorboards
   const roof=new T.ConeGeometry(Math.SQRT1_2,1,4);roof.rotateY(Math.PI/4);roof.scale(w+.6,rise,d+.6);put(roof,i%2?red:blue,x,h+rise/2,z);
   if(i%3===0)B(-w/4,d/4,.5,.5,h,h+rise+.2,dstone,true);
+  door(x,z,w,f);
   // bed
   const bu=-w/2+1.2,bv=-d/2+.75;
   B(bu,bv,1.8,.95,0,.35,timber,true);B(bu+.1,bv,1.55,.85,.35,.48,cloth);B(bu-.65,bv,.35,.65,.48,.58,cream);B(bu-.95,bv,.1,.95,0,.85,timber,true);
@@ -316,13 +332,15 @@ function fruitStep(hands,hq,pads,dt){
     const down=grip>.6||(squeezed[i]&&grip>.3);
     if(down&&!squeezed[i]){let best=null,d=.28;
       for(const f of fruits){const dist=f.g.position.distanceTo(h);if(f.state!=='gone'&&!held.includes(f)&&dist<d){best=f;d=dist}}
-      if(best){held[i]=best;best.state='held'}}
+      if(best){held[i]=best;best.state='held'}
+      else if(useDoor(h,.4,me.head.position)){const a=pads[i];if(a&&a.hapticActuators&&a.hapticActuators[0])a.hapticActuators[0].pulse(.4,40)}}
     const f=held[i];
     if(f&&down)f.g.position.copy(V(0,-.07,-.04).applyQuaternion(hq[i]).add(h));
     else if(f){held[i]=null;const time=t.slice(1).reduce((n,e)=>n+e.dt,0);
       f.vel.copy(t[t.length-1].p).sub(t[0].p).divideScalar(time||1).multiplyScalar(1.3).clampLength(0,14);
       f.g.position.copy(h);f.state='flying';f.wait=0}
     squeezed[i]=down});
+  for(const d of doors)d.pivot.rotation.y+=((d.open?d.f*Math.PI/2:0)-d.pivot.rotation.y)*Math.min(1,dt*8);
   for(const f of fruits){
     if(f.state==='flying'){f.vel.y-=9.8*dt;f.wait+=dt;
       const n=Math.ceil(f.vel.length()*dt/.05)||1;
@@ -334,7 +352,7 @@ function fruitStep(hands,hq,pads,dt){
   for(let k=splats.length-1;k>=0;k--){const q=splats[k];q.age+=dt;q.m.opacity=Math.min(1,SPLAT-q.age);
     if(q.age>=SPLAT){scene.remove(q.g);q.g.children.forEach(o=>o.geometry.dispose());q.m.dispose();splats.splice(k,1)}}}
 
-let wasReset=false;
+let wasReset=false,wasE=false;
 const clock=new T.Clock();
 R.setAnimationLoop(()=>{
   const dt=Math.min(clock.getDelta(),.05),vr=R.xr.isPresenting;
@@ -347,6 +365,7 @@ R.setAnimationLoop(()=>{
   const local=vr?c:cam;headPos=V().setFromMatrixPosition(local.matrixWorld);q.setFromRotationMatrix(local.matrixWorld);
   const hy=new T.Euler().setFromQuaternion(q,'YXZ').y;
   const pads=[null,null];
+  if(vr&&vrFrames>=15)FLOOR=rig.position.y-headPos.y+.7; // belly touches the ground when the head is .7 up
   let hands;const hq=[0,1].map(()=>new T.Quaternion().setFromAxisAngle(V(0,1,0),hy));
   if(vr){
     hands=grips.map(g=>g.getWorldPosition(V()));
@@ -375,6 +394,9 @@ R.setAnimationLoop(()=>{
 
   // body hitbox
   const out=pushOut(headPos.clone(),.25).sub(headPos);rig.position.add(out);headPos.add(out);
+  const belly=headPos.clone();belly.y-=.45;
+  const up=pushOut(belly.clone(),.25).sub(belly);rig.position.add(up);headPos.add(up);out.add(up);
+  if(up.y>0){vel.y=Math.max(0,vel.y);vel.x*=1-4*dt;vel.z*=1-4*dt}
   hands.forEach(h=>pushOut(h.add(out),RAD));
   me.head.position.copy(headPos);me.head.rotation.y=hy;me.head.visible=false;
   me.hands.forEach((h,i)=>{h.position.copy(hands[i]);h.quaternion.copy(hq[i])});me.pose();
@@ -383,6 +405,7 @@ R.setAnimationLoop(()=>{
   twin.head.position.copy(flip(headPos));twin.head.rotation.y=-hy;
   twin.hands.forEach((h,i)=>{h.position.copy(flip(hands[1-i]));const r=hq[1-i];h.quaternion.set(r.x,-r.y,-r.z,r.w)});twin.pose();
 
+  if(!vr&&keys.KeyE&&!wasE)useDoor(headPos,2.2,headPos);wasE=keys.KeyE;
   fruitStep(hands,hq,pads,dt);
   flies.position.y=Math.sin(clock.elapsedTime*.7)*.2;
   const reset=pads.some(p=>p&&p.buttons[4]&&p.buttons[4].pressed);
