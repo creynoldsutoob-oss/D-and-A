@@ -35,8 +35,8 @@ sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.0005;sun
 Object.assign(sun.shadow.camera,{left:-16,right:16,top:16,bottom:-16,near:1,far:70});
 // gradient sky that follows you
 const skyGeo=new T.SphereGeometry(70,24,16),skyCol=[];
-const top=new T.Color(0x0e1028).convertSRGBToLinear(),low=new T.Color(0x8c5a4c).convertSRGBToLinear();
-for(let i=0;i<skyGeo.attributes.position.count;i++){const c=low.clone().lerp(top,Math.sqrt(Math.max(0,skyGeo.attributes.position.getY(i)/70)));skyCol.push(c.r,c.g,c.b)}
+const skyTop=new T.Color(0x0e1028).convertSRGBToLinear(),low=new T.Color(0x8c5a4c).convertSRGBToLinear();
+for(let i=0;i<skyGeo.attributes.position.count;i++){const c=low.clone().lerp(skyTop,Math.sqrt(Math.max(0,skyGeo.attributes.position.getY(i)/70)));skyCol.push(c.r,c.g,c.b)}
 skyGeo.setAttribute('color',new T.Float32BufferAttribute(skyCol,3));
 const sky=new T.Mesh(skyGeo,new T.MeshBasicMaterial({vertexColors:true,side:T.BackSide,fog:false,depthWrite:false,toneMapped:false}));
 sky.renderOrder=-1;scene.add(sky);scene.fog.color.set(0x4a3646);scene.fog.near=8;scene.fog.far=55;
