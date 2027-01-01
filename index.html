@@ -14,7 +14,7 @@ body{background:#17121f}
 #ui{background:#1d1622ee;color:#e6c58f;border-bottom:2px solid #7a5a3a;font-family:Georgia,serif}
 p{color:#cdbba3}button{background:#7a3f35;color:#f4e3c3}
 </style>
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet"></head><body>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Creepster&display=swap" rel="stylesheet"></head><body>
 <div id="ui"><h1>D&amp;A: THE KINGDOM</h1>
 <p>VR: push your hands against the ground to move. Right stick turns. Computer: WASD to move, drag to look.</p>
 <button id="vr">Checking for VR…</button></div>
@@ -73,20 +73,27 @@ const IRIS=mat(0x2a160c);IRIS.roughness=.15;
 for(const[m,b]of[[SKIN,.003],[HAND,.004]]){m.map=m.bumpMap=tex('speck');m.bumpScale=b;m.roughness=.65}
 // melts several ovals into one smooth surface: [x,y,z, rx,ry,rz, colour]
 const skinMat=FUR.clone();skinMat.color.set(0xffffff);skinMat.vertexColors=true;skinMat.onBeforeCompile=FUR.onBeforeCompile;
-function blob(parts,cy,cz,k){const geo=new T.SphereGeometry(1,72,54),p=geo.attributes.position,col=[];
+function blob(parts,cy,cz,k){const geo=new T.SphereGeometry(1,72,54),p=geo.attributes.position,col=[],bare=[];
   const oval=(q,x,y,z)=>{const a=(x-q[0])/q[3],b=(y-q[1])/q[4],c=(z-q[2])/q[5],k0=Math.hypot(a,b,c),k1=Math.hypot(a/q[3],b/q[4],c/q[5]);return k0*(k0-1)/(k1||1)};
   const field=(x,y,z)=>parts.reduce((d,q)=>{const e=oval(q,x,y,z),h=Math.max(0,k-Math.abs(d-e))/k;return Math.min(d,e)-h*h*k/4},9);
   for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);let hi=.6,lo=.6;
     while(lo>0&&field(x*lo,cy+y*lo,cz+z*lo)>0){hi=lo;lo-=.012}
     for(let n=0;n<8;n++){const m=(lo+hi)/2;if(field(x*m,cy+y*m,cz+z*m)>0)hi=m;else lo=m}
     const r=Math.max(0,lo),v=[x*r,cy+y*r,cz+z*r];p.setXYZ(i,...v);
-    let best=9,c;for(const q of parts){const e=oval(q,...v);if(e<best){best=e;c=q[6]}}col.push(c.r,c.g,c.b)}
+    let best=9,c;for(const q of parts){const e=oval(q,...v);if(e<best){best=e;c=q[6]}}col.push(c.r,c.g,c.b);bare.push(c===face?1:0)}
+  geo.setAttribute('bare',new T.Float32BufferAttribute(bare,1));
   geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals();return geo}
 const hide=FUR.color,face=SKIN.color.clone().multiplyScalar(1.3);
 const headShape=blob([[0,.005,.008,.165,.18,.162,hide],[0,.085,.045,.112,.125,.12,hide],[-.045,.022,-.124,.064,.068,.044,face],[.045,.022,-.124,.064,.068,.044,face],
   [0,-.025,-.128,.056,.07,.052,face],[0,-.088,-.133,.074,.065,.07,face],[-.048,.078,-.135,.055,.018,.03,hide],[.048,.078,-.135,.055,.018,.03,hide]],0,0,.022);
 const bodyShape=blob([[0,-.13,.035,.085,.11,.085,hide],[0,-.28,.045,.23,.155,.15,hide],[0,-.44,.045,.165,.17,.12,hide],[0,-.56,.045,.135,.13,.1,hide],
   [-.18,-.265,.04,.11,.095,.1,hide],[.18,-.265,.04,.11,.095,.1,hide]],-.34,.045,.07);
+skinMat.onBeforeCompile=sh=>{FUR.onBeforeCompile(sh);
+  sh.vertexShader='attribute float bare;varying float vBare;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvBare=bare;');
+  sh.fragmentShader='varying float vBare;\n'+sh.fragmentShader
+    .replace('#include <map_fragment>','diffuseColor*=mix(mapTexelToLinear(texture2D(map,vUv)),vec4(1.),vBare);')
+    .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,geometryNormal,vBare));')
+    .replace('totalEmissiveRadiance+=vec3','totalEmissiveRadiance+=(1.-vBare)*vec3')};
 function head(fur){const h=new T.Group();h.add(new T.Mesh(headShape,skinMat));
   for(const s of[-1,1]){
     ball(h,HAND,.05,s*.166,.005,.01,.5,1,.85);ball(h,DARK,.027,s*.185,.005,-.008,.45,1,.8);
@@ -158,12 +165,13 @@ block(0,30,6,1,4,5,stone);
 for(let i=-30;i<=30;i+=4)for(const[x,z]of[[i,-30],[i,30],[-30,i],[30,i]])block(x,z,.9,.9,5,5.7,dstone);
 // stretch the stonework by real size, so curved walls all match
 function masonry(geo,r,a,len,y0,h){const uv=geo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,(a+uv.getX(i)*len)*r/2,(y0+uv.getY(i)*h)/2);return geo}
-function tower(x,z,h){const hollow=x>0&&z>-20,r=hollow?2.4:1.7,y0=hollow?3.4:0;
+function tower(x,z,h){const hollow=z>-20,r=hollow?2.4:1.7,y0=hollow?3.4:0;
   const o=new T.Mesh(masonry(new T.CylinderGeometry(r,r,h-y0,32,1,true),r,0,Math.PI*2,y0,h-y0),dstone);o.position.set(x,(h+y0)/2,z);scene.add(o);
-  if(!hollow)solids.push([x,z,1.5,1.5,h,0]);cone(x,h,z,r+.5,3,blue,24)}
+  if(!hollow)solids.push([x,z,1.5,1.5,h,0]);cone(x,h,z,r+.5,3,blue,24);
+  for(let k=0;k<5;k++){const q=(r+.5)*(1-(k+.5)/5)*.85;solids.push([x,z,q,q,h+(k+1)*.6,h+k*.6])}}
 for(const x of[-30,30])for(const z of[-30,30])tower(x,z,7);
 // castle with its doors open
-for(const t of[-1,1]){block(t*8,t>0?-21.2:-20,1,t>0?9.6:12,0,8,stone);block(t>0?4.3:-5.25,-14,t>0?2.6:4.5,1,0,8,stone);
+for(const t of[-1,1]){block(t*8,-21.2,1,9.6,0,8,stone);block(t*4.3,-14,2.6,1,0,8,stone);
   block(t*2.65,-12.4,.25,2.3,0,4.5,timber);tower(t*8,-14,11);tower(t*8,-26,13)}
 block(0,-26,16,1,0,8,stone);block(0,-14,6,1,4.5,8,stone);
 flat(4,13,red,0,.02,-19);
@@ -171,7 +179,7 @@ block(0,-24.5,3,2,0,.5,dstone);block(0,-24.6,1.3,1,.5,1.1,gold);block(0,-25.2,1.
 for(const t of[-1,1]){block(t*.76,-24.55,.24,1.1,.5,1.5,gold);block(t*.9,-25.2,.26,.26,.5,3.6,gold);
   cone(t*.9,3.6,-25.2,.2,.9,gold,4);cone(t*.5,3.2,-25.2,.16,.6,gold,4);cone(t*.76,1.5,-24.05,.13,.22,gold,6)}
 cone(0,3.2,-25.2,.3,1.2,gold,4);
-const parts=new Map(),tables=[],doors=[];
+const candles=[],parts=new Map(),tables=[],doors=[];
 function door(x,z,w,f){const hx=x+f*(w/2-.125),hz=z-.7,pivot=new T.Group();pivot.position.set(hx,0,hz);scene.add(pivot);
   const part=(m,a,b,c,py,pz)=>{const o=new T.Mesh(new T.BoxGeometry(a,b,c),m);o.position.set(0,py,pz);pivot.add(o)};
   part(timber,.12,2.02,1.37,1.03,.7);for(const y of[.45,1.6])part(iron_,.14,.1,1.3,y,.68);part(gold,.26,.09,.09,1,1.2);
@@ -203,6 +211,7 @@ function house(x,z,i){const f=x<0?1:-1,w=4.4+(i*7%5)*.4,d=4.2+(i*3%5)*.45,h=2.5+
   B(0,0,w,d,h-.12,h,timber,true); // ceiling
   B(0,0,w-.5,d-.5,.012,.02,timber); // floorboards
   const roof=new T.ConeGeometry(Math.SQRT1_2,1,4);roof.rotateY(Math.PI/4);roof.scale(w+.6,rise,d+.6);put(roof,i%2?red:blue,x,h+rise/2,z);
+  for(let k=0;k<5;k++){const q=1-(k+.5)/5;solids.push([x,z,(w+.6)/2*q,(d+.6)/2*q,h+rise*(k+1)/5,h+rise*k/5])}
   if(i%3===0)B(-w/4,d/4,.5,.5,h,h+rise+.2,dstone,true);
   door(x,z,w,f);
   for(const t of[-1,1]){const u=w/2-.65,v=t*(d/2-.6),X=x+f*u,Z=z+v,round=(m,a,b,h,y)=>put(new T.CylinderGeometry(a,b,h,12),m,X,y,Z),orb=(m,r,y)=>put(new T.SphereGeometry(r,12,8),m,X,y,Z);
@@ -222,7 +231,7 @@ function house(x,z,i){const f=x<0?1:-1,w=4.4+(i*7%5)*.4,d=4.2+(i*3%5)*.45,h=2.5+
   B(tu,tv,1,.85,.66,.75,timber,true);for(const a of[-.4,.4])for(const c of[-.32,.32])B(tu+a,tv+c,.09,.09,0,.66,timber);
   for(const a of[-.85,.85])B(tu+a,tv,.36,.36,0,.42,timber,true);
   B(tu-.3,tv-.2,.14,.14,.75,.79,dstone);B(tu-.3,tv-.2,.08,.08,.79,.93,black);
-  tables.push([x+f*(tu+.15),z+tv]);
+  tables.push([x+f*(tu+.15),z+tv]);candles.push(V(x+f*(tu-.3),.95,z+tv-.2));
   // bookshelf
   const su=-w/2+.45,sv=d/2-1.1;B(su,sv,.35,1.3,0,1.7,timber,true);
   for(let r=0;r<3;r++)for(let k=0;k<8;k++)B(su+.19,sv-.52+k*.15,.05,.11,.25+r*.5,.55+r*.5-(k*5+r+i)%4*.04,[red,blue,gold,leaf,cream][(k+r*2+i)%5]);
@@ -232,7 +241,7 @@ function house(x,z,i){const f=x<0?1:-1,w=4.4+(i*7%5)*.4,d=4.2+(i*3%5)*.45,h=2.5+
   else for(const k of[0,1]){const bx=x+f*(.3+k*.65),bz=z-d/2+.6,g=new T.CylinderGeometry(.28,.28,.75,12);put(g,timber,bx,.375,bz);
     solids.push([bx,bz,.27,.27,.75,0])}
 }
-let n=0;for(const x of[-23,-14,14,23])for(const z of[-22,-13,-4,5,14,23])house(Math.abs(x)===14&&z<-8?Math.sign(x)*17:x,z,n++);
+let n=0;for(const x of[-23,-14,14,23])for(const z of[-22,-13,-4,5,14,23])house(Math.sign(x)*(Math.abs(x)===14?(z<-8?17:14):(z<-8?26.5:25)),z,n++);
 // merge the house pieces so the headset has far less to draw
 for(const[m,list]of parts){const geo=new T.BufferGeometry();
   for(const[key,size]of[['position',3],['normal',3],['uv',2]]){const all=[];for(const g of list)for(const v of g.attributes[key].array)all.push(v);
@@ -262,9 +271,10 @@ const noise=(x,y,z)=>{const n=Math.sin(x*12.9+y*78.2+z*37.7)*43758.5;return n-Ma
 function rough(geo,amt,droop){const p=geo.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),n=noise(x.toFixed(2),y.toFixed(2),z.toFixed(2)),f=1+(n-.5)*amt;
   p.setXYZ(i,x*f,droop&&y<-.4?y-n*.22:y*f,z*f)}geo.computeVertexNormals();return geo}
 const clumpGeo=rough(new T.IcosahedronGeometry(1,2),.55),pineGeo=rough(new T.ConeGeometry(1,1,18,3),.35,true);
+const spots=[];
 function tree(x,z,i,fruity){const h=fruity?2.3:2.2+(i*7%6)*.35,m=leaves[i%3],kind=fruity?0:i%3,r=.9+(i%4)*.2;
   const thick=.17+(i%3)*.05,add=(geo,mm,px,py,pz,a,b,c)=>{const o=new T.Mesh(geo,mm);o.position.set(px,py,pz);o.scale.set(a,b,c);o.rotation.y=px*3+py;o.castShadow=true;scene.add(o)};
-  add(new T.CylinderGeometry(.6,1,1,9),timber,x,h/2,z,thick*1.5,h,thick*1.5);solids.push([x,z,thick,thick,h,0]);
+  add(new T.CylinderGeometry(.6,1,1,9),timber,x,h/2,z,thick*1.5,h,thick*1.5);solids.push([x,z,thick,thick,h,0]);spots.push([x,z,thick]);
   if(kind===1){add(new T.CylinderGeometry(.3,.6,1,7),timber,x,h+.8,z,thick,1.6,thick);for(let k=0;k<4;k++){const w=r*(1.35-k*.27);add(pineGeo,m,x,h-.2+k*.6,z,w,1.15,w)}}
   else{const tall=kind===2?1.5:1;
     for(const[a,b,c,q]of[[0,.75,0,.9],[.75,.25,.2,.6],[-.7,.35,-.3,.62],[.15,.4,-.72,.55],[-.2,.45,.7,.55]]){const px=x+a*r,py=h+b*r*tall,pz=z+c*r;
@@ -417,7 +427,9 @@ scene.add(packTwin);packTwin.visible=false;
 const show=(it,x,y,z)=>{it.state='shelf';it.g.visible=true;it.g.position.set(x,y,z)};
 const buzz=(i,p)=>{const a=p&&p.hapticActuators;if(a&&a[0])a[0].pulse(.5,50)};
 let pads_=[];
-function grab(i,h){const other=held[1-i];
+function grab(i,h){if(death)return;
+  const guard=knights.find(k=>!down.has(k)&&Math.hypot(h.x-k.x-.43,h.z+12.55)<.25&&h.y<1.9);if(guard){death={guard,t:0};return}
+  const piece=snapBone(h);if(piece){held[i]=piece;piece.state='held';buzz(i,pads_[i]);return}const other=held[1-i];
   if(pack.state==='worn'&&h.distanceTo(zone)<.4){if(!bagOpen){held[i]=pack;pack.state='held';buzz(i,pads_[i]);return}}
   let best=null,d=.3;for(const f of fruits){const dist=f.g.position.distanceTo(h);if(!['gone','used','packed','worn'].includes(f.state)&&f!==other&&dist<d){best=f;d=dist}}
   if(best){if(bag.includes(best))bag.splice(bag.indexOf(best),1);held[i]=best;best.state='held';buzz(i,pads_[i])}else if(levers.some(l=>l.knob.position.distanceTo(h)<.25)){const l=levers.reduce((a,b)=>b.knob.position.distanceTo(h)<a.knob.position.distanceTo(h)?b:a);l.grip={i,start:l.y,hand:h.y};buzz(i,pads_[i])}
@@ -461,7 +473,7 @@ const knights=[[-3.9,'Stay out of trouble.'],[3.9,'Watch it.']].map(([x,line])=>
   part(g,cyl(.025,.025,1.5),timber,.43,.75,.15);part(g,new T.ConeGeometry(.08,.3,4),steel,.43,1.65,.15);
   g.traverse(o=>{if(o.isMesh)o.castShadow=true});
   solids.push([x,-12.7,.32,.28,1,0]);
-  const p=panel(512,128);write(p,line,'#f6ecd2');const b=new T.Sprite(new T.SpriteMaterial({map:p.t}));b.scale.set(1.4,.35,1);b.position.set(x,1.85,-12.7);scene.add(b);return{x,b}});
+  const p=panel(512,128);write(p,line,'#f6ecd2');const b=new T.Sprite(new T.SpriteMaterial({map:p.t}));b.scale.set(1.4,.35,1);b.position.set(x,1.85,-12.7);scene.add(b);return{x,b,g,spear:g.children.filter(o=>o.position.x===.43)}});
 if(document.fonts)document.fonts.load('40px Caveat').then(()=>shown='').catch(()=>{});
 function questStep(headPos,hy,dt){
   const facing=new T.Quaternion().setFromAxisAngle(V(0,1,0),hy),rel=(x,y,z)=>V(x,y,z).applyQuaternion(facing).add(headPos);
@@ -472,14 +484,18 @@ function questStep(headPos,hy,dt){
   if(pack.state==='worn'){pack.g.position.copy(rel(0,-.38,.3));pack.g.rotation.set(0,hy,0)}
   packTwin.visible=pack.state==='worn'&&twin.visible;
   if(packTwin.visible){packTwin.position.set(2*MX-pack.g.position.x,pack.g.position.y,pack.g.position.z);packTwin.rotation.y=-hy}
-  for(const it of[paper,pack])if(it.state==='drop'){it.vel.y-=9.8*dt;const n=it.g.position.clone().addScaledVector(it.vel,dt);
-    if(inSolid(n,.12)){it.state='shelf';it.vel.set(0,0,0)}else it.g.position.copy(n)}
+  for(const it of fruits)if(it.item&&it.state==='drop'){const p=it.g.position,foot={flower:.115,paper:.15,pack:.2,bone:.04,branch:.04,hammer:.05,undead:.06,axe:.05}[it.item];it.vel.y-=9.8*dt;
+    const side=p.clone();side.x+=it.vel.x*dt;side.z+=it.vel.z*dt;
+    if(inSolid(side,.03))it.vel.x=it.vel.z=0;else p.copy(side);
+    for(let left=-it.vel.y*dt;;left-=.02){const under=V(p.x,p.y-foot,p.z);
+      if(under.y<=.01||inSolid(under,.012)){it.state='shelf';it.vel.set(0,0,0);break}
+      if(left<=0)break;p.y-=Math.min(.02,left)}}
   const holder=held.indexOf(paper);
   if(holder>=0){paper.g.rotation.set(0,hy,0);paper.g.position.copy(me.hands[holder].position).add(V(holder?-.12:.12,.14,0).applyAxisAngle(V(0,1,0),hy))}
   // count steps (one per 0.6 m travelled)
   if(stage===1&&lastAt){const d=Math.hypot(headPos.x-lastAt.x,headPos.z-lastAt.z);if(d<.5)walked+=d;steps=Math.min(500,walked/.6|0)}
   lastAt=headPos.clone();
-  const text='QUEST | Walk 500 steps | '+steps+' / 500'+(steps>=500?' | Return to the king!':'');
+  const text=stage>=3?'QUEST | Craft a wooden axe | 4 branches':'QUEST | Walk 500 steps | '+steps+' / 500'+(steps>=500?' | Return to the king!':'');
   if(text!==shown)write(paperP,shown=text,'#efe3c0','600 40px Caveat, cursive');
   // the king
   const near=Math.hypot(headPos.x,headPos.z+24.5)<5,t=clock.elapsedTime;
@@ -520,7 +536,7 @@ function outside(){let x,z;do{x=rnd(-55,55);z=rnd(-55,55)}while(Math.max(Math.ab
   trunks=batch(new T.CylinderGeometry(.16,.3,1,9),150,0x4a3222),pines=batch(pineGeo,450,0x24452c),rounds=batch(clumpGeo,750,0x456030);
   let p=0,r=0;const place=(o,i,x,y,z,sx,sy,sz)=>{d.position.set(x,y,z);d.scale.set(sx,sy,sz);d.updateMatrix();o.setMatrixAt(i,d.matrix)};
   for(let i=0;i<150;i++){const[x,z]=outside(),h=rnd(2,3.6),w=rnd(.8,1.6);
-    place(trunks,i,x,h/2,z,1,h,1);solids.push([x,z,.22,.22,h,0]);
+    place(trunks,i,x,h/2,z,1,h,1);solids.push([x,z,.22,.22,h,0]);spots.push([x,z,.22]);
     if(i%2)for(let k=0;k<5;k++)place(pines,p++,x,h-.2+k*.55,z,w*(1.4-k*.23),1.1,w*(1.4-k*.23));
     else for(const[a,b,c,q]of[[0,.6,0,.9],[.75,.1,.2,.62],[-.7,.25,-.3,.65],[.15,.3,-.7,.58],[-.2,.35,.7,.55]])place(rounds,r++,x+a*w,h+b,z+c*w,w*q,w*q,w*q)}
   pines.count=p;rounds.count=r;
@@ -541,7 +557,7 @@ const animals=[];
 function part(g,m,r,x,y,z,sx=1,sy=1,sz=1){return ball(g,m,r,x,y,z,sx,sy,sz)}
 const tan=mat(0x8a5a34),fluff=mat(0xcfc6bb),dark=mat(0x241a14),bird=mat(0x1d2230);
 const rust=mat(0xb4531f);
-for(let i=0;i<36;i++){const g=new T.Group(),kind=i<9?'deer':i<19?'rabbit':i<31?'bird':'fox',bits={g,kind,turn:rnd(0,7),seed:rnd(0,9)};
+for(let i=19;i<31;i++){const g=new T.Group(),kind=i<9?'deer':i<19?'rabbit':i<31?'bird':'fox',bits={g,kind,turn:rnd(0,7),seed:rnd(0,9)};
   if(kind==='deer'){part(g,tan,.35,0,.85,0,.8,.85,1.5);
     for(const x of[-.17,.17])for(const z of[-.32,.32])rod(g,tan,.05,.035).position.set(x,.35,z),g.children[g.children.length-1].scale.y=.7;
     const neck=new T.Group();neck.position.set(0,1,.42);g.add(neck);bits.neck=neck;
@@ -597,7 +613,8 @@ const wallMat=dstone.clone();wallMat.side=T.DoubleSide;const floorMat=timber.clo
 const rad=Math.PI/180; // angles: 0 = south, 90 = east (behind the mirror), 225 = doorway
 const arc=(to,a,b,y0=0,y1=3.4,m=wallMat)=>{const o=new T.Mesh(masonry(new T.CylinderGeometry(2.4,2.4,y1-y0,32,1,true,a*rad,(b-a)*rad),2.4,a*rad,(b-a)*rad,y0,y1-y0),m);o.position.set(8,(y0+y1)/2,-14);to.add(o);return o};
 arc(room,158,207);arc(room,243,382);arc(room,207,243,2.5,3.4);
-for(let a=0;a<360;a+=12)if(Math.abs(a-225)>22)solids.push([8+2.4*Math.sin(a*rad),-14+2.4*Math.cos(a*rad),.28,.28,3.4,0]);
+for(let a=0;a<360;a+=3){const door=Math.abs(a-225)<=17;solids.push([8+2.4*Math.sin(a*rad),-14+2.4*Math.cos(a*rad),.11,.11,11,door?2.5:0])}
+solids.push([8,-14,2.1,2.1,3.55,3.38]);
 for(const y of[.03,3.38]){const shape=new T.Shape();
   for(let a=158;a<=382;a+=8){const px=2.4*Math.sin(a*rad),pz=2.4*Math.cos(a*rad);a===158?shape.moveTo(px,pz):shape.lineTo(px,pz)}
   const o=new T.Mesh(new T.ShapeGeometry(shape),floorMat);o.rotation.x=Math.PI/2;o.position.set(8,y,-14);room.add(o)}
@@ -637,6 +654,129 @@ function leverStep(headPos,vr){
   if(press){const l=levers.reduce((a,b)=>Math.abs(b.z-headPos.z)<Math.abs(a.z-headPos.z)?b:a);
     if(Math.hypot(headPos.x-6.06,headPos.z-l.z)<.9)pull(levers.indexOf(l))}}
 let leverE=false;
+
+let death=null;const SPAWN=rig.position.clone(),ghostRig=V();
+function sign(w,draw){const p=panel(512,192),o=new T.Sprite(new T.SpriteMaterial({map:p.t,depthTest:false,transparent:true}));
+  o.renderOrder=9;o.scale.set(w,w*.375,1);o.visible=false;scene.add(o);
+  const paint=()=>{const g=p.g;g.clearRect(0,0,512,192);g.textAlign='center';g.textBaseline='middle';draw(g);p.t.needsUpdate=true};
+  paint();if(document.fonts)document.fonts.load('80px Creepster').then(paint).catch(()=>{});return o}
+const diedSign=sign(.85,g=>{g.font='130px Creepster, fantasy';g.shadowColor='#ff1a1a';g.shadowBlur=35;g.lineWidth=12;g.strokeStyle='#1a0000';g.strokeText('YOU DIED',256,90);
+  const f=g.createLinearGradient(0,30,0,150);f.addColorStop(0,'#ff5a4a');f.addColorStop(1,'#6e0000');g.fillStyle=f;g.fillText('YOU DIED',256,90);
+  g.shadowBlur=0;g.fillStyle='#7a0000';for(const[x,h]of[[112,30],[198,46],[300,22],[392,38]]){g.fillRect(x,135,6,h);g.beginPath();g.arc(x+3,135+h,6,0,7);g.fill()}});
+const button=sign(.45,g=>{g.fillStyle='#12080ae8';g.fillRect(40,40,432,112);g.strokeStyle='#c21f1f';g.lineWidth=8;g.strokeRect(40,40,432,112);
+  g.font='76px Creepster, fantasy';g.fillStyle='#e9dcc4';g.shadowColor='#ff2a2a';g.shadowBlur=20;g.fillText('RESPAWN',256,100)});
+const bone=mat(0xe8e2cf),socket=mat(0x0b0807);bone.emissive.copy(bone.color);bone.emissiveIntensity=.2;
+let rag=null;
+function skull(){const g=new T.Group(),b=(m,r,x,y,z,a=1,c=1,d=1)=>ball(g,m,r,x,y,z,a,c,d);
+  b(bone,.14,0,0,0);b(bone,.075,0,-.1,-.07,1.1,.7,1);for(const t of[-1,1])b(socket,.035,t*.05,.01,-.12);return g}
+function dropBone(g){scene.add(g);const it={item:'bone',g,state:'shelf',vel:V(),wait:0};fruits.push(it);rag.loose.push(it);return it}
+function clearRag(){if(!rag)return;for(const o of rag.meshes)scene.remove(o);
+  for(const it of rag.loose){scene.remove(it.g);for(const list of[fruits,bag]){const k=list.indexOf(it);if(k>=0)list.splice(k,1)}held.forEach((f,i)=>{if(f===it)held[i]=null})}rag=null}
+function makeRag(at,yaw){clearRag();const q=new T.Quaternion().setFromAxisAngle(V(0,1,0),yaw),push=V(0,0,.035).applyQuaternion(q);
+  // joints: pelvis, chest, head, shoulders, elbows, hands
+  const pts=[[0,-.62,0],[0,-.25,0],[0,0,0],[-.24,-.25,0],[.24,-.25,0],[-.42,-.47,-.04],[.42,-.47,-.04],[-.48,-.65,-.2],[.48,-.65,-.2]].map((v,k)=>{
+    const p=V(...v).applyQuaternion(q).add(at);p.y=Math.max(.05,p.y);return{p,old:p.clone().sub(k===1||k===2?push:V()),r:k===2?.14:k<2?.09:.04}});
+  rag={pts,links:[],bones:[],ribs:[],meshes:[],loose:[],head:skull()};
+  const link=(a,b)=>rag.links.push({a,b,len:pts[a].p.distanceTo(pts[b].p)});
+  for(const[a,b,rad,snap]of[[0,1,.035,0],[1,2,.03,0],[1,3,.025,1],[1,4,.025,1],[3,5,.028,1],[4,6,.028,1],[5,7,.024,1],[6,8,.024,1]]){
+    link(a,b);const m=rod(scene,bone,rad,rad);rag.meshes.push(m);rag.bones.push({a,b,m,snap,rad})}
+  link(0,3);link(0,4);link(3,4);link(0,2); // hidden braces keep the body's shape
+  for(let k=0;k<4;k++){const m=new T.Mesh(new T.TorusGeometry(.16-k*.015,.016,6,20),bone);scene.add(m);rag.meshes.push(m);rag.ribs.push({m,t:.9-k*.18})}
+  scene.add(rag.head);rag.meshes.push(rag.head)}
+function ragStep(dt){if(!rag)return;const{pts}=rag;
+  for(const n of pts){const v=n.p.clone().sub(n.old).multiplyScalar(.98).clampLength(0,.12);n.old.copy(n.p);n.p.add(v);n.p.y-=9.8*dt*dt}
+  for(let k=0;k<6;k++){for(const l of rag.links){const a=pts[l.a].p,b=pts[l.b].p,d=b.clone().sub(a),n=d.length()||1;d.multiplyScalar((n-l.len)/n*.5);a.add(d);b.sub(d)}
+    for(const n of pts){const out=pushOut(n.p.clone(),n.r);if(out.distanceToSquared(n.p)>1e-8){n.old.lerp(out,.3);n.p.copy(out)}}}
+  for(const b of rag.bones)stretch(b.m,pts[b.a].p,pts[b.b].p);
+  const up=pts[1].p.clone().sub(pts[0].p).normalize(),side=pts[4].p.clone().sub(pts[3].p);side.addScaledVector(up,-side.dot(up)).normalize();
+  const basis=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(side,up,side.clone().cross(up)));
+  for(const r of rag.ribs){r.m.position.lerpVectors(pts[0].p,pts[1].p,r.t);r.m.quaternion.copy(basis);r.m.rotateX(Math.PI/2);r.m.scale.set(1,.7,1)}
+  if(rag.head){rag.head.position.copy(pts[2].p);rag.head.quaternion.copy(basis)}}
+// grip a skull, arm or rib to break it off
+function snapBone(h){if(!rag)return null;
+  const take=(m,kind)=>{rag.meshes.splice(rag.meshes.indexOf(m),1);const it=dropBone(m);it.kind=kind;return it};
+  if(rag.head&&rag.head.position.distanceTo(h)<.2){const m=rag.head;rag.head=null;return take(m,'skull')}
+  for(let k=rag.bones.length-1;k>=0;k--){const b=rag.bones[k];if(!b.snap||b.m.position.distanceTo(h)>.17)continue;
+    rag.bones.splice(k,1);rag.links=rag.links.filter(l=>!(l.a===b.a&&l.b===b.b));return take(b.m)}
+  for(let k=0;k<rag.ribs.length;k++)if(rag.ribs[k].m.position.distanceTo(h)<.22){const m=rag.ribs[k].m;rag.ribs.splice(k,1);return take(m,'rib')}
+  return null}
+// ---- branches you can pull off trees ----
+spots.forEach(([x,z,thick],i)=>{if(i%3&&Math.max(Math.abs(x),Math.abs(z))>32)return;
+  const a=i*2.1,g=new T.Group(),limb=rod(g,timber,.035,.015);stretch(limb,V(-.3,-.05,0),V(.3,.05,0));
+  const tuft=new T.Mesh(clumpGeo,leaves[i%3]);tuft.position.set(.33,.08,0);tuft.scale.set(.14,.1,.12);g.add(tuft);
+  g.position.set(x+Math.cos(a)*(thick+.3),1.05,z-Math.sin(a)*(thick+.3));g.rotation.y=a;scene.add(g);
+  fruits.push({item:'branch',g,state:'shelf',vel:V(),wait:0})});
+const ghosts=[0,1].map(()=>{const o=new T.Mesh(new T.SphereGeometry(.06,16,12),new T.MeshBasicMaterial({color:0xbfe8ff,transparent:true,opacity:.45}));o.visible=false;scene.add(o);return o});
+function deathStep(headPos,hy,dt){
+  ragStep(Math.min(dt,.033));
+  if(!death)return;const d=death,turn=new T.Quaternion().setFromAxisAngle(V(0,1,0),d.yaw===undefined?hy:d.yaw),g=d.guard.g;d.t+=dt;
+  if(d.yaw===undefined){ // the stab
+    if(!d.at){d.at=headPos.clone();d.rest=d.guard.spear.map(o=>[o.position.clone(),o.quaternion.clone()])}
+    const k=Math.min(1,d.t/.35),tip=d.at.clone().add(V(0,-.3,0)).sub(g.position),dir=tip.clone().sub(V(0,1,0)).normalize();
+    d.guard.spear.forEach((o,i)=>{o.position.lerpVectors(d.rest[i][0],tip.clone().addScaledVector(dir,i?-.15:-1),k);o.quaternion.setFromUnitVectors(V(0,1,0),dir)});
+    if(d.t<.6)return;
+    d.guard.spear.forEach((o,i)=>{o.position.copy(d.rest[i][0]);o.quaternion.copy(d.rest[i][1])});
+    d.yaw=hy;d.t=0;makeRag(d.at,hy);
+    // float up and back so you can see yourself
+    ghostRig.copy(rig.position).add(V(0,.55,1.3).applyAxisAngle(V(0,1,0),hy));
+    held.forEach((f,i)=>{if(f){f.state=f.item?'drop':'flying';f.vel.set(0,0,0);held[i]=null}});return}
+  const shift=ghostRig.clone().sub(rig.position);rig.position.copy(ghostRig);headPos.add(shift);vel.set(0,0,0);
+  me.visible=false;twin.visible=false;
+  ghosts.forEach((o,i)=>{o.visible=true;o.position.copy(me.hands[i].position).add(shift)});
+  diedSign.position.set(0,.14,-.8).applyQuaternion(turn).add(headPos);button.position.set(0,-.1,-.75).applyQuaternion(turn).add(headPos);
+  diedSign.visible=button.visible=true;
+  const pressed=d.t>1&&(ghosts.some(o=>o.position.distanceTo(button.position)<.25)||pads_.some(p=>p&&p.buttons[0]&&p.buttons[0].pressed)||keys.KeyE);
+  if(!pressed)return;
+  death=null;diedSign.visible=button.visible=false;ghosts.forEach(o=>o.visible=false);me.visible=true;
+  rig.position.set(SPAWN.x-(headPos.x-rig.position.x),Math.max(0,FLOOR),SPAWN.z-(headPos.z-rig.position.z));vel.set(0,0,0);hist.length=0;last=null;was=[false,false]}
+
+// ---- brighter candles: a glow on each, plus two real lights that follow you to the nearest ----
+for(const c of candles){const o=new T.Sprite(aura);o.position.copy(c);o.scale.set(.9,.9,1);scene.add(o)}
+const candleLights=[0,1].map(()=>{const l=new T.PointLight(0xffb866,1.5,8,1.5);scene.add(l);return l});
+// ---- crafting room in the front left tower ----
+{const wm=dstone.clone();wm.side=T.DoubleSide;
+  const shell=(a,b,y0,y1)=>{const o=new T.Mesh(masonry(new T.CylinderGeometry(2.4,2.4,y1-y0,32,1,true,a*rad,(b-a)*rad),2.4,a*rad,(b-a)*rad,y0,y1-y0),wm);o.position.set(-8,(y0+y1)/2,-14);scene.add(o)};
+  shell(152,478,0,3.4);shell(118,152,2.5,3.4);
+  for(let a=0;a<360;a+=3){const door=Math.abs(a-135)<=17;solids.push([-8+2.4*Math.sin(a*rad),-14+2.4*Math.cos(a*rad),.11,.11,11,door?2.5:0])}
+  solids.push([-8,-14,2.1,2.1,3.55,3.38]);
+  for(const y of[.03,3.38]){const o=new T.Mesh(new T.CircleGeometry(2.4,40),floorMat);o.rotation.x=Math.PI/2;o.position.set(-8,y,-14);scene.add(o)}
+  const l=new T.PointLight(0xffc080,1.2,6);l.position.set(-8,2.7,-14);scene.add(l)}
+const TX=-8.8,TZ=-13.4;
+block(TX,TZ,1.2,.8,.62,.72,timber);for(const a of[-.5,.5])for(const c of[-.3,.3])block(TX+a,TZ+c,.1,.1,0,.62,timber);
+block(-7.5,-12.8,.35,.35,0,.6,dstone);
+{const p=panel(512,256);write(p,'Undead hammer: skull + rib | Wooden axe: 4 branches | Set them on the table and hit it with the hammer','#efe3c0');
+  const o=new T.Sprite(new T.SpriteMaterial({map:p.t}));o.position.set(TX,1.9,TZ);o.scale.set(1.3,.65,1);scene.add(o)}
+function tool(kind){const g=new T.Group(),steel=mat(kind==='undead'?0xe8e2cf:0x8a8f99);
+  const add=(w,h,d,m,x,y,z)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o)};
+  add(.04,.04,.42,kind==='undead'?steel:timber,0,0,-.14);
+  if(kind==='hammer')add(.2,.09,.09,steel,0,0,-.36);
+  else if(kind==='axe'){add(.16,.04,.13,timber,.08,0,-.34);add(.03,.045,.18,timber,.17,0,-.34)}
+  else{ball(g,steel,.11,0,0,-.4);for(const t of[-1,1]){ball(g,socket,.028,t*.04,.085,-.43);const h=rod(g,steel,.004,.035);stretch(h,V(t*.1,0,-.4),V(t*.22,.03,-.42))}
+    const eye=new T.PointLight(0x66ff99,.6,2);eye.position.set(0,.1,-.4);g.add(eye)}
+  scene.add(g);const it={item:kind,g,state:'shelf',vel:V(),wait:0};fruits.push(it);return it}
+const smith=tool('hammer');smith.g.position.set(-7.5,.65,-12.7);
+let questWait=0;const prevTip=[null,null],down=new Map();
+function destroy(f){scene.remove(f.g);for(const list of[fruits,bag]){const k=list.indexOf(f);if(k>=0)list.splice(k,1)}}
+function craft(){const on=fruits.filter(f=>f.state==='shelf'&&Math.abs(f.g.position.x-TX)<.7&&Math.abs(f.g.position.z-TZ)<.5&&f.g.position.y>.65&&f.g.position.y<1.1);
+  const skullIt=on.find(f=>f.kind==='skull'&&f.item==='bone'),rib=on.find(f=>f.kind==='rib'&&f.item==='bone'),sticks=on.filter(f=>f.item==='branch');
+  let made=null,used=[];if(skullIt&&rib){made='undead';used=[skullIt,rib]}else if(sticks.length>=4){made='axe';used=sticks.slice(0,4)}
+  if(!made)return false;used.forEach(destroy);tool(made).g.position.set(TX,.78,TZ+.15);return true}
+function craftStep(headPos,dt){
+  // candle lights hop to the two nearest houses
+  const near=[...candles].sort((a,b)=>a.distanceToSquared(headPos)-b.distanceToSquared(headPos));
+  candleLights.forEach((l,i)=>{l.position.copy(near[i]);l.position.y=1.7});
+  held.forEach((f,i)=>{if(!f||!['hammer','undead','axe'].includes(f.item)){prevTip[i]=null;return}
+    const h=me.hands[i];f.g.quaternion.copy(h.quaternion);f.g.position.copy(h.position);f.g.updateMatrixWorld(true);
+    const tip=f.g.localToWorld(V(0,0,-.38)),v=prevTip[i]?tip.clone().sub(prevTip[i]).divideScalar(dt):V();prevTip[i]=tip;
+    if(f.item==='hammer'){if(v.y<-.6&&Math.abs(tip.x-TX)<.7&&Math.abs(tip.z-TZ)<.5&&tip.y<.98&&craft())buzz(i,pads_[i]);return}
+    if(v.length()<1.5)return; // weapons need a real swing
+    for(const k of knights)if(!down.has(k)&&Math.hypot(tip.x-k.x,tip.z+12.7)<.45&&tip.y<1.3){down.set(k,8);k.g.rotation.x=-1.35;buzz(i,pads_[i])}
+    if(rag)for(const n of rag.pts)if(n.p.distanceTo(tip)<.35)n.old.addScaledVector(v,-.025)});
+  for(const[k,t]of down){if(t<dt){down.delete(k);k.g.rotation.x=0}else down.set(k,t-dt)}
+  // the king's second quest
+  const atKing=Math.hypot(headPos.x,headPos.z+24.5)<5;
+  if(stage===2&&atKing&&(questWait+=dt)>6){stage=3;show(paper,0,.68,-23.7);say('One more task: craft a wooden axe from 4 branches, then show it to me.')}
+  else if(stage===3&&atKing&&held.some(f=>f&&f.item==='axe')){stage=4;say('A fine axe! You are a true friend of the kingdom.')}}
 
 const clock=new T.Clock();
 R.setAnimationLoop(()=>{
@@ -697,6 +837,8 @@ R.setAnimationLoop(()=>{
   wildStep(headPos,dt);
   gateStep(headPos,vr,dt);
   leverStep(headPos,vr);
+  deathStep(headPos,hy,dt);
+  craftStep(headPos,dt);
   flies.position.y=Math.sin(clock.elapsedTime*.7)*.2;
   sky.position.copy(headPos);
   sun.target.position.set(headPos.x,0,headPos.z);sun.position.set(headPos.x+14,26,headPos.z+18);
