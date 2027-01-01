@@ -71,22 +71,37 @@ FUR.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <
   totalEmissiveRadiance+=vec3(.035,.027,.027)*pow(1.-abs(dot(normal,normalize(vViewPosition))),2.5)*(.5+texture2D(map,vUv*3.).g);`)};}
 const IRIS=mat(0x2a160c);IRIS.roughness=.15;
 for(const[m,b]of[[SKIN,.003],[HAND,.004]]){m.map=m.bumpMap=tex('speck');m.bumpScale=b;m.roughness=.65}
-function head(fur){const h=new T.Group();
-  ball(h,fur,.165,0,.005,.005,1,1.1,1);
-  ball(h,fur,.115,0,.085,.045,1,1.1,1.05); // peaked crown
+// melts several ovals into one smooth surface: [x,y,z, rx,ry,rz, colour]
+const skinMat=FUR.clone();skinMat.color.set(0xffffff);skinMat.vertexColors=true;skinMat.onBeforeCompile=FUR.onBeforeCompile;
+function blob(parts,cy,cz,k){const geo=new T.SphereGeometry(1,72,54),p=geo.attributes.position,col=[];
+  const oval=(q,x,y,z)=>{const a=(x-q[0])/q[3],b=(y-q[1])/q[4],c=(z-q[2])/q[5],k0=Math.hypot(a,b,c),k1=Math.hypot(a/q[3],b/q[4],c/q[5]);return k0*(k0-1)/(k1||1)};
+  const field=(x,y,z)=>parts.reduce((d,q)=>{const e=oval(q,x,y,z),h=Math.max(0,k-Math.abs(d-e))/k;return Math.min(d,e)-h*h*k/4},9);
+  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);let hi=.6,lo=.6;
+    while(lo>0&&field(x*lo,cy+y*lo,cz+z*lo)>0){hi=lo;lo-=.012}
+    for(let n=0;n<8;n++){const m=(lo+hi)/2;if(field(x*m,cy+y*m,cz+z*m)>0)hi=m;else lo=m}
+    const r=Math.max(0,lo),v=[x*r,cy+y*r,cz+z*r];p.setXYZ(i,...v);
+    let best=9,c;for(const q of parts){const e=oval(q,...v);if(e<best){best=e;c=q[6]}}col.push(c.r,c.g,c.b)}
+  geo.setAttribute('color',new T.Float32BufferAttribute(col,3));geo.computeVertexNormals();return geo}
+const hide=FUR.color,face=SKIN.color.clone().multiplyScalar(1.3);
+const headShape=blob([[0,.005,.008,.165,.18,.162,hide],[0,.085,.045,.112,.125,.12,hide],[-.045,.022,-.124,.064,.068,.044,face],[.045,.022,-.124,.064,.068,.044,face],
+  [0,-.025,-.128,.056,.07,.052,face],[0,-.088,-.133,.074,.065,.07,face],[-.048,.078,-.135,.055,.018,.03,hide],[.048,.078,-.135,.055,.018,.03,hide]],0,0,.022);
+const bodyShape=blob([[0,-.13,.035,.085,.11,.085,hide],[0,-.28,.045,.23,.155,.15,hide],[0,-.44,.045,.165,.17,.12,hide],[0,-.56,.045,.135,.13,.1,hide],
+  [-.18,-.265,.04,.11,.095,.1,hide],[.18,-.265,.04,.11,.095,.1,hide]],-.34,.045,.07);
+function head(fur){const h=new T.Group();h.add(new T.Mesh(headShape,skinMat));
   for(const s of[-1,1]){
-    ball(h,SKIN,.066,s*.044,.022,-.124,1,1.05,.65);
-    ball(h,HAND,.05,s*.17,.005,.01,.55,1,.85);ball(h,DARK,.027,s*.19,.005,-.008,.5,1,.8);
-    ball(h,WHITE,.024,s*.047,.022,-.163,1.3,.75,.45);
-    ball(h,IRIS,.013,s*.043,.022,-.172,1,1,.6);
-    ball(h,WHITE,.0035,s*.039,.028,-.181);
-    const brow=ball(h,fur,.03,s*.048,.055,-.153,1.7,.32,.7);brow.rotation.z=s*.18;
-    const nose=ball(h,DARK,.012,s*.015,-.062,-.202,.8,1.45,.45);nose.rotation.z=s*.6;
-    const lid=ball(h,SKIN,.02,s*.047,.037,-.16,1.5,.35,.55);lid.rotation.z=s*.08}
-  ball(h,SKIN,.06,0,-.025,-.13,.95,1.2,.85);
-  ball(h,SKIN,.072,0,-.088,-.133,1.02,.9,.98);
-  ball(h,DARK,.035,0,-.113,-.196,1.15,.09,.3);
+    ball(h,HAND,.05,s*.166,.005,.01,.5,1,.85);ball(h,DARK,.027,s*.185,.005,-.008,.45,1,.8);
+    ball(h,WHITE,.024,s*.047,.022,-.165,1.3,.75,.45);ball(h,IRIS,.013,s*.043,.022,-.175,1,1,.6);ball(h,WHITE,.0035,s*.039,.028,-.184);
+    const nose=ball(h,DARK,.012,s*.015,-.062,-.205,.8,1.45,.45);nose.rotation.z=s*.6}
+  ball(h,DARK,.035,0,-.113,-.199,1.15,.09,.3);
   return h}
+// one continuous arm from shoulder to wrist
+function arm(g){const geo=new T.CylinderGeometry(1,1,1,16,20,true),mesh=new T.Mesh(geo,FUR),base=geo.attributes.position.array.slice();mesh.frustumCulled=false;g.add(mesh);
+  return(a,e,b)=>{const curve=new T.QuadraticBezierCurve3(a,e.clone().multiplyScalar(2).sub(a.clone().add(b).multiplyScalar(.5)),b),p=geo.attributes.position,
+      d=curve.getTangent(.5),side=V(0,0,1).cross(d);if(side.lengthSq()<1e-6)side.set(1,0,0);side.normalize();
+    for(let i=0;i<p.count;i++){const t=.5-base[i*3+1],at=curve.getPoint(t),dir=curve.getTangent(t),u=side.clone().addScaledVector(dir,-side.dot(dir)).normalize(),w=dir.clone().cross(u),
+        r=.1-.05*t+.012*Math.sin(Math.PI*((t*2)%1));
+      at.addScaledVector(u,base[i*3]*r).addScaledVector(w,base[i*3+2]*r);p.setXYZ(i,at.x,at.y,at.z)}
+    p.needsUpdate=true;geo.computeVertexNormals()}}
 function hand(s){const g=new T.Group();
   ball(g,HAND,.082,0,0,.005,1,.58,1.02);
   ball(g,FUR,.056,0,0,.078,1.05,.9,1.1);
@@ -100,20 +115,14 @@ function hand(s){const g=new T.Group();
   g.curl=(grip,trig)=>{for(const f of fingers){const c=f.i===-s?trig:grip;f.base.rotation.x=-c*1.1;f.tip.rotation.x=-c*1.3}
     thumb.rotation.z=s*Math.max(grip,trig)*.8};
   return g}
-function gorilla(tint){const g=new T.Group(),fur=tint?mat(tint):FUR;
-  g.head=head(fur);g.body=new T.Group();g.add(g.head,g.body);
-  // broad shoulders tapering to a rounded waist, like the drawing
-  const shape=[[.001,-.68],[.08,-.67],[.125,-.6],[.135,-.5],[.175,-.4],[.23,-.29],[.215,-.22],[.14,-.17],[.085,-.1],[.001,-.08]].map(p=>new T.Vector2(...p));
-  const torso=new T.Mesh(new T.LatheGeometry(new T.SplineCurve(shape).getPoints(48),48),fur);torso.scale.set(1.08,1,.68);torso.position.z=.045;g.body.add(torso);
-  for(const s of[-1,1])ball(g.body,fur,.1,s*.18,-.265,.04,1.1,.95,.9);
+function gorilla(){const g=new T.Group();
+  g.head=head();g.body=new T.Group();g.add(g.head,g.body);g.body.add(new T.Mesh(bodyShape,skinMat));
   g.hands=[-1,1].map(s=>{const h=hand(s);g.add(h);return h});
-  g.arms=[0,1].map(()=>[rod(g,fur,.095,.068),rod(g,fur,.068,.052)]);
-  const elbows=[0,1].map(()=>ball(g,fur,.068,0,0,0));
+  const arms=[arm(g),arm(g)];
   g.pose=()=>{g.body.position.copy(g.head.position);g.body.rotation.y=g.head.rotation.y;
     if(g.back)g.body.position.add(g.back.clone().applyQuaternion(g.body.quaternion));
-    [-1,1].forEach((s,i)=>{const a=V(s*.19,-.27,.04).applyQuaternion(g.body.quaternion).add(g.body.position),b=g.hands[i].position,
-      e=a.clone().lerp(b,.5).add(V(s*.08,-.06,0).applyQuaternion(g.body.quaternion));
-      elbows[i].position.copy(e);stretch(g.arms[i][0],a,e);stretch(g.arms[i][1],e,b)})};
+    [-1,1].forEach((s,i)=>{const a=V(s*.17,-.27,.04).applyQuaternion(g.body.quaternion).add(g.body.position),b=g.hands[i].position,
+      e=a.clone().lerp(b,.5).add(V(s*.08,-.06,0).applyQuaternion(g.body.quaternion));arms[i](a,e,b)})};
   return g}
 
 // Hitboxes: [x, z, half width, half depth, height]
@@ -133,7 +142,12 @@ grass.map=tex('grass');paving.map=brick;stone.map=brick;dstone.map=brick;timber.
 for(const r of[red,blue]){r.map=roof;r.flatShading=true}
 gold.metalness=.7;gold.roughness=.35;
 function flat(w,d,m,x,y,z){const geo=new T.PlaneGeometry(w,d);tileUV(geo,[[w,d]]);const o=new T.Mesh(geo,m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);scene.add(o)}
-flat(130,130,grass,0,0,0);flat(60,60,paving,0,.01,0);
+flat(130,130,grass,0,0,0);flat(16,12,paving,0,.01,-20);
+const dirt=mat(0x947641);dirt.emissive.copy(dirt.color);dirt.emissiveIntensity=.08;{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+g.fillStyle='rgb(225,225,225)';g.fillRect(0,0,256,256);
+const dot=(n,r,ink)=>{for(let i=0;i<n;i++){g.fillStyle=ink;g.beginPath();g.ellipse(6+Math.random()*244,6+Math.random()*244,r*(.5+Math.random()),r*(.4+Math.random()*.6),Math.random()*3,0,7);g.fill()}};
+dot(60,9,'rgba(0,0,0,.07)');dot(2500,1.3,'rgba(0,0,0,.22)');dot(900,1.3,'rgba(255,255,255,.5)');dot(45,3.5,'rgba(70,55,40,.5)');
+const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.encoding=T.sRGBEncoding;t.anisotropy=8;dirt.map=t}flat(4,45,dirt,0,.012,8.5);
 function block(x,z,w,d,y0,y1,m){const h=y1-y0,geo=new T.BoxGeometry(w,h,d);tileUV(geo,[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]]);const o=new T.Mesh(geo,m);o.position.set(x,(y0+y1)/2,z);scene.add(o);
   solids.push([x,z,w/2,d/2,y1,y0])}
 function cone(x,y,z,r,h,m,n){const o=new T.Mesh(new T.ConeGeometry(r,h,n),m);o.position.set(x,y+h/2,z);o.rotation.y=Math.PI/4;scene.add(o)}
@@ -142,10 +156,14 @@ block(0,-30,61,1,0,5,stone);block(-30,0,1,60,0,5,stone);block(30,0,1,60,0,5,ston
 for(const t of[-1,1])block(t*16.75,30,27.5,1,0,5,stone);
 block(0,30,6,1,4,5,stone);
 for(let i=-30;i<=30;i+=4)for(const[x,z]of[[i,-30],[i,30],[-30,i],[30,i]])block(x,z,.9,.9,5,5.7,dstone);
-function tower(x,z,h){block(x,z,3,3,0,h,dstone);cone(x,h,z,2.6,3,blue,4)}
+// stretch the stonework by real size, so curved walls all match
+function masonry(geo,r,a,len,y0,h){const uv=geo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,(a+uv.getX(i)*len)*r/2,(y0+uv.getY(i)*h)/2);return geo}
+function tower(x,z,h){const hollow=x>0&&z>-20,r=hollow?2.4:1.7,y0=hollow?3.4:0;
+  const o=new T.Mesh(masonry(new T.CylinderGeometry(r,r,h-y0,32,1,true),r,0,Math.PI*2,y0,h-y0),dstone);o.position.set(x,(h+y0)/2,z);scene.add(o);
+  if(!hollow)solids.push([x,z,1.5,1.5,h,0]);cone(x,h,z,r+.5,3,blue,24)}
 for(const x of[-30,30])for(const z of[-30,30])tower(x,z,7);
 // castle with its doors open
-for(const t of[-1,1]){block(t*8,-20,1,12,0,8,stone);block(t*5.25,-14,4.5,1,0,8,stone);
+for(const t of[-1,1]){block(t*8,t>0?-21.2:-20,1,t>0?9.6:12,0,8,stone);block(t>0?4.3:-5.25,-14,t>0?2.6:4.5,1,0,8,stone);
   block(t*2.65,-12.4,.25,2.3,0,4.5,timber);tower(t*8,-14,11);tower(t*8,-26,13)}
 block(0,-26,16,1,0,8,stone);block(0,-14,6,1,4.5,8,stone);
 flat(4,13,red,0,.02,-19);
@@ -214,7 +232,7 @@ function house(x,z,i){const f=x<0?1:-1,w=4.4+(i*7%5)*.4,d=4.2+(i*3%5)*.45,h=2.5+
   else for(const k of[0,1]){const bx=x+f*(.3+k*.65),bz=z-d/2+.6,g=new T.CylinderGeometry(.28,.28,.75,12);put(g,timber,bx,.375,bz);
     solids.push([bx,bz,.27,.27,.75,0])}
 }
-let n=0;for(const x of[-23,-14,14,23])for(const z of[-22,-13,-4,5,14,23])house(x,z,n++);
+let n=0;for(const x of[-23,-14,14,23])for(const z of[-22,-13,-4,5,14,23])house(Math.abs(x)===14&&z<-8?Math.sign(x)*17:x,z,n++);
 // merge the house pieces so the headset has far less to draw
 for(const[m,list]of parts){const geo=new T.BufferGeometry();
   for(const[key,size]of[['position',3],['normal',3],['uv',2]]){const all=[];for(const g of list)for(const v of g.attributes[key].array)all.push(v);
@@ -240,11 +258,17 @@ function shop(x,z,i){const f=x<0?1:-1,c=i%2?red:blue;
 let m=0;for(const x of[-6.5,6.5])for(const z of[-7,6,13,21])shop(x,z,m++);
 tables.forEach(([tx,tz],i)=>{if(i%2===0){const k=i/2%3;fruit(k,tx,.75+[.035,.071,.073][k],tz)}});
 const leaves=[leaf,mat(0x3d5226),mat(0x5a4a22)];
+const noise=(x,y,z)=>{const n=Math.sin(x*12.9+y*78.2+z*37.7)*43758.5;return n-Math.floor(n)};
+function rough(geo,amt,droop){const p=geo.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),n=noise(x.toFixed(2),y.toFixed(2),z.toFixed(2)),f=1+(n-.5)*amt;
+  p.setXYZ(i,x*f,droop&&y<-.4?y-n*.22:y*f,z*f)}geo.computeVertexNormals();return geo}
+const clumpGeo=rough(new T.IcosahedronGeometry(1,2),.55),pineGeo=rough(new T.ConeGeometry(1,1,18,3),.35,true);
 function tree(x,z,i,fruity){const h=fruity?2.3:2.2+(i*7%6)*.35,m=leaves[i%3],kind=fruity?0:i%3,r=.9+(i%4)*.2;
-  block(x,z,.35+(i%3)*.1,.35+(i%3)*.1,0,h,timber);
-  if(kind===1)for(let k=0;k<3;k++)cone(x,h-.5+k*.75,z,r*1.2-k*.25,1.3,m,9);
-  else if(kind===2)ball(scene,m,.75,x,h+1,z,1,2.1,1);
-  else{ball(scene,m,r,x,h+.5,z);ball(scene,m,r*.7,x+r*.7,h+.15,z+.2);ball(scene,m,r*.65,x-r*.6,h+.3,z-.3)}
+  const thick=.17+(i%3)*.05,add=(geo,mm,px,py,pz,a,b,c)=>{const o=new T.Mesh(geo,mm);o.position.set(px,py,pz);o.scale.set(a,b,c);o.rotation.y=px*3+py;o.castShadow=true;scene.add(o)};
+  add(new T.CylinderGeometry(.6,1,1,9),timber,x,h/2,z,thick*1.5,h,thick*1.5);solids.push([x,z,thick,thick,h,0]);
+  if(kind===1){add(new T.CylinderGeometry(.3,.6,1,7),timber,x,h+.8,z,thick,1.6,thick);for(let k=0;k<4;k++){const w=r*(1.35-k*.27);add(pineGeo,m,x,h-.2+k*.6,z,w,1.15,w)}}
+  else{const tall=kind===2?1.5:1;
+    for(const[a,b,c,q]of[[0,.75,0,.9],[.75,.25,.2,.6],[-.7,.35,-.3,.62],[.15,.4,-.72,.55],[-.2,.45,.7,.55]]){const px=x+a*r,py=h+b*r*tall,pz=z+c*r;
+      stretch(rod(scene,timber,thick*.55,thick*.2),V(x,h*.75,z),V(px,py,pz));add(clumpGeo,m,px,py,pz,q*r,q*r*.8*tall,q*r)}}
   if(fruity)for(let k=0;k<4;k++){const a=k*1.57+i;fruit(1+i%2,x+Math.cos(a)*.75,1.45+(k%2)*.3,z+Math.sin(a)*.75)}}
 for(let i=0;i<60;i++){const a=i*2.4,r=34+(i*37%24),x=Math.cos(a)*r,z=Math.sin(a)*r;
   if(Math.max(Math.abs(x),Math.abs(z))>33)tree(x,z,i,i%7===0)}
@@ -252,12 +276,12 @@ for(let i=0;i<60;i++){const a=i*2.4,r=34+(i*37%24),x=Math.cos(a)*r,z=Math.sin(a)
 
 const me=gorilla();me.hands.forEach(h=>h.scale.setScalar(.7));me.back=V(0,-.12,.18);scene.add(me);
 // Mirror on your right: a flipped copy of you behind a glass frame
-const MX=2.5;solid(MX,0,.08,1.55,2.25);const twin=gorilla();twin.hands.forEach(h=>h.scale.setScalar(.7));scene.add(twin);
+const MX=8.9,MZ=-14,LZ=-13.2;solid(8.97,MZ,.07,2.25,3.4);const twin=gorilla();twin.hands.forEach(h=>h.scale.setScalar(.7));scene.add(twin);
 const wood=mat(0x6b4a2f);
-for(const z of[-1.5,1.5]){const o=rod(scene,wood,.07,.07);o.scale.y=2.2;o.position.set(MX,1.1,z)}
-for(const y of[.03,2.2]){const o=rod(scene,wood,.07,.07);o.scale.y=3;o.rotation.x=Math.PI/2;o.position.set(MX,y,0)}
-const glass=new T.Mesh(new T.PlaneGeometry(3,2.2),new T.MeshBasicMaterial({color:0xcfefff,transparent:true,opacity:.18,depthWrite:false,side:T.DoubleSide}));
-glass.rotation.y=-Math.PI/2;glass.position.set(MX,1.1,0);scene.add(glass);
+for(const z of[-2.22,2.22]){const o=rod(scene,wood,.07,.07);o.scale.y=3.4;o.position.set(MX,1.7,MZ+z)}
+for(const y of[.03,3.38]){const o=rod(scene,wood,.07,.07);o.scale.y=4.44;o.rotation.x=Math.PI/2;o.position.set(MX,y,MZ)}
+const glass=new T.Mesh(new T.PlaneGeometry(4.44,3.4),new T.MeshBasicMaterial({color:0xcfefff,transparent:true,opacity:.06,depthWrite:false,side:T.DoubleSide}));
+glass.rotation.y=-Math.PI/2;glass.position.set(MX,1.7,MZ);scene.add(glass);
 
 // everything solid casts and receives shadows
 scene.traverse(o=>{if(o.isMesh&&o!==sky&&o!==glass){o.castShadow=o.receiveShadow=true}});
@@ -396,7 +420,9 @@ let pads_=[];
 function grab(i,h){const other=held[1-i];
   if(pack.state==='worn'&&h.distanceTo(zone)<.4){if(!bagOpen){held[i]=pack;pack.state='held';buzz(i,pads_[i]);return}}
   let best=null,d=.3;for(const f of fruits){const dist=f.g.position.distanceTo(h);if(!['gone','used','packed','worn'].includes(f.state)&&f!==other&&dist<d){best=f;d=dist}}
-  if(best){if(bag.includes(best))bag.splice(bag.indexOf(best),1);held[i]=best;best.state='held';buzz(i,pads_[i])}else if(useDoor(h,.4,me.head.position))buzz(i,pads_[i])}
+  if(best){if(bag.includes(best))bag.splice(bag.indexOf(best),1);held[i]=best;best.state='held';buzz(i,pads_[i])}else if(levers.some(l=>l.knob.position.distanceTo(h)<.25)){const l=levers.reduce((a,b)=>b.knob.position.distanceTo(h)<a.knob.position.distanceTo(h)?b:a);l.grip={i,start:l.y,hand:h.y};buzz(i,pads_[i])}
+  else if(portals.some(l=>{if(Math.min(doorHandle(l,.2).distanceTo(h),doorHandle(l,-.2).distanceTo(h))>.45)return false;l.drag[i]=swingAngle(l,h);return true}))buzz(i,pads_[i]);
+  else if(useDoor(h,.4,me.head.position))buzz(i,pads_[i])}
 // let go behind your shoulder to wear the pack, or to drop something into it
 function stash(f,h){const onBack=h.distanceTo(zone)<.45;
   if(f===pack){if(onBack)f.state='worn';return onBack}
@@ -486,6 +512,132 @@ function questStep(headPos,hy,dt){
   for(let k=crumbs.length-1;k>=0;k--){const c=crumbs[k];c.age+=dt;c.v.y-=4*dt;c.o.position.addScaledVector(c.v,dt);
     if(c.age>.8){scene.remove(c.o);c.o.geometry.dispose();c.o.material.dispose();crumbs.splice(k,1)}}}
 
+// ---- forest, flowers and wildlife outside the walls ----
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function outside(){let x,z;do{x=rnd(-55,55);z=rnd(-55,55)}while(Math.max(Math.abs(x),Math.abs(z))<32.5||(Math.abs(x)<4&&z>0));return[x,z]}
+// forest (drawn in three batches so the headset can keep up)
+{const d=new T.Object3D(),batch=(geo,n,c)=>{const o=new T.InstancedMesh(geo,mat(c),n);o.castShadow=true;scene.add(o);return o},
+  trunks=batch(new T.CylinderGeometry(.16,.3,1,9),150,0x4a3222),pines=batch(pineGeo,450,0x24452c),rounds=batch(clumpGeo,750,0x456030);
+  let p=0,r=0;const place=(o,i,x,y,z,sx,sy,sz)=>{d.position.set(x,y,z);d.scale.set(sx,sy,sz);d.updateMatrix();o.setMatrixAt(i,d.matrix)};
+  for(let i=0;i<150;i++){const[x,z]=outside(),h=rnd(2,3.6),w=rnd(.8,1.6);
+    place(trunks,i,x,h/2,z,1,h,1);solids.push([x,z,.22,.22,h,0]);
+    if(i%2)for(let k=0;k<5;k++)place(pines,p++,x,h-.2+k*.55,z,w*(1.4-k*.23),1.1,w*(1.4-k*.23));
+    else for(const[a,b,c,q]of[[0,.6,0,.9],[.75,.1,.2,.62],[-.7,.25,-.3,.65],[.15,.3,-.7,.58],[-.2,.35,.7,.55]])place(rounds,r++,x+a*w,h+b,z+c*w,w*q,w*q,w*q)}
+  pines.count=p;rounds.count=r;
+  // bushes, rocks and grass tufts
+  for(const[geo,c,n,sx,sy]of[[clumpGeo,0x34502a,160,.5,.4],[rough(new T.IcosahedronGeometry(1,1),.7),0x6d6a72,90,.4,.28],[new T.ConeGeometry(.5,1,5),0x55752f,900,.18,.28]]){
+    const o=batch(geo,n,c);o.castShadow=false;for(let i=0;i<n;i++){const[x,z]=outside(),q=rnd(.5,1.5);place(o,i,x,sy*q*.4,z,sx*q,sy*q,sx*q)}}}
+// flowers you can pick and put in your backpack
+{const five=[];for(let k=0;k<5;k++){const g=new T.SphereGeometry(.028,8,6).toNonIndexed();g.scale(1,.4,1);g.translate(Math.cos(k*1.256)*.032,0,Math.sin(k*1.256)*.032);five.push(g)}
+  const petals=new T.BufferGeometry();for(const key of['position','normal']){const a=[];for(const g of five)for(const v of g.attributes[key].array)a.push(v);petals.setAttribute(key,new T.Float32BufferAttribute(a,3))}
+  const colors=[0xd92b3a,0x3a6fe0,0xf2d22e,0x8e44c9,0xf4f0e6,0xef6fa8].map(c=>{const m=mat(c);m.emissive.copy(m.color);m.emissiveIntensity=.25;return m}),
+    green=mat(0x3f6b2c),eye=mat(0xe8a012),stemG=new T.CylinderGeometry(.006,.006,.16,5),dotG=new T.SphereGeometry(.018,8,6);
+  for(let i=0;i<100;i++){const g=new T.Group(),[x,z]=i<30?[(i%2?1:-1)*rnd(2.5,8),rnd(31.5,40)]:outside();
+    const add=(geo,m,y)=>{const o=new T.Mesh(geo,m);o.position.y=y;g.add(o)};
+    add(stemG,green,-.035);add(petals,colors[i%6],.05);add(dotG,eye,.055);
+    g.position.set(x,.12,z);scene.add(g);fruits.push({item:'flower',g,state:'shelf',vel:V(),wait:0})}}
+// animals
+const animals=[];
+function part(g,m,r,x,y,z,sx=1,sy=1,sz=1){return ball(g,m,r,x,y,z,sx,sy,sz)}
+const tan=mat(0x8a5a34),fluff=mat(0xcfc6bb),dark=mat(0x241a14),bird=mat(0x1d2230);
+const rust=mat(0xb4531f);
+for(let i=0;i<36;i++){const g=new T.Group(),kind=i<9?'deer':i<19?'rabbit':i<31?'bird':'fox',bits={g,kind,turn:rnd(0,7),seed:rnd(0,9)};
+  if(kind==='deer'){part(g,tan,.35,0,.85,0,.8,.85,1.5);
+    for(const x of[-.17,.17])for(const z of[-.32,.32])rod(g,tan,.05,.035).position.set(x,.35,z),g.children[g.children.length-1].scale.y=.7;
+    const neck=new T.Group();neck.position.set(0,1,.42);g.add(neck);bits.neck=neck;
+    part(neck,tan,.12,0,.18,.08,1,2,1);part(neck,tan,.14,0,.42,.17,.9,.9,1.3);part(neck,dark,.035,0,.4,.36);
+    for(const t of[-1,1]){part(neck,tan,.06,t*.14,.54,.1,.6,1.5,.5);part(neck,fluff,.025,t*.08,.66,.12,.7,5,.7)}}
+  else if(kind==='rabbit'){part(g,fluff,.13,0,.14,0,1,.9,1.3);part(g,fluff,.085,0,.27,.14);part(g,fluff,.055,0,.18,-.18);
+    for(const t of[-1,1]){part(g,fluff,.035,t*.045,.41,.11,.7,2.8,.5);part(g,dark,.012,t*.045,.29,.21)}}
+  else if(kind==='fox'){part(g,rust,.17,0,.3,0,.85,.85,1.8);part(g,rust,.11,0,.46,.32);part(g,fluff,.055,0,.42,.43,.9,.8,1.5);part(g,dark,.018,0,.43,.52);
+    part(g,rust,.09,0,.38,-.43,.8,.8,2.2);part(g,fluff,.06,0,.39,-.62);for(const t of[-1,1]){part(g,dark,.04,t*.06,.57,.3,.8,1.6,.5);for(const z of[-.18,.18])part(g,dark,.035,t*.09,.12,z,1,3.5,1)}}
+  else{part(g,bird,.12,0,0,0,.8,.7,1.5);bits.wings=[-1,1].map(t=>{const w=new T.Group();g.add(w);part(w,bird,.16,t*.17,0,0,1.5,.12,.7);return w})}
+  const[x,z]=outside();g.position.set(x,0,z);bits.home=V(x,0,z);scene.add(g);animals.push(bits)}
+function wildStep(headPos,dt){const t=clock.elapsedTime;
+  for(const a of animals){const p=a.g.position;
+    if(a.kind==='bird'){const q=t*.35+a.seed;p.set(a.home.x+Math.cos(q)*7,5+a.seed%3,a.home.z+Math.sin(q)*7);a.g.rotation.y=-q;
+      a.wings.forEach((w,i)=>w.rotation.z=(i?1:-1)*Math.sin(t*9+a.seed)*.6);continue}
+    const scared=Math.hypot(p.x-headPos.x,p.z-headPos.z)<5,moving=scared||Math.sin(t*.4+a.seed)>.4;
+    if(scared)a.turn=Math.atan2(p.x-headPos.x,p.z-headPos.z);
+    if(moving){const v=(scared?3.5:.6)*dt,nx=p.x+Math.sin(a.turn)*v,nz=p.z+Math.cos(a.turn)*v;
+      if(Math.max(Math.abs(nx),Math.abs(nz))<32||Math.max(Math.abs(nx),Math.abs(nz))>55)a.turn+=2.5;else{p.x=nx;p.z=nz}}
+    a.g.rotation.y=a.turn;
+    p.y=a.kind==='rabbit'&&moving?Math.abs(Math.sin(t*(scared?11:6)+a.seed))*.18:0;
+    if(a.neck)a.neck.rotation.x=moving?0:1.5}}
+
+// tall wooden entrance doors: grab a handle and drag it open or shut
+const HZ=29.38,portals=[-1,1].map(side=>{const pivot=new T.Group();pivot.position.set(side*3,0,HZ);scene.add(pivot);
+  const add=(w,h,d,m,x,y,z)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;pivot.add(o)};
+  for(let k=0;k<6;k++)add(.48,3.98,.16,timber,-side*(k*.5+.25),2,0);
+  for(const y of[.35,2,3.6])add(2.95,.14,.22,iron_,-side*1.5,y,0);
+  for(const z of[-.17,.17])add(.1,.5,.1,gold,-side*2.65,1,z);
+  const hits=[...Array(8)].map(()=>{const h=[0,0,0,0,4,0];solids.push(h);return h});
+  return{side,pivot,hits,open:0,drag:[null,null],target:null}});
+// direction a leaf points from its hinge
+const along=(l,a)=>V(-l.side*Math.cos(a),0,-Math.sin(a));
+function setLeaf(l,a){l.open=a;l.pivot.rotation.y=-l.side*a;const d=along(l,a);
+  l.hits.forEach((h,k)=>{const at=(k+.5)*.375;h[0]=l.side*3+d.x*at;h[1]=HZ+d.z*at;h[2]=h[3]=.16})}
+portals.forEach(l=>setLeaf(l,0));
+const doorHandle=(l,z)=>V(l.side*3,1,HZ).addScaledVector(along(l,l.open),2.65).add(V(0,0,z).applyAxisAngle(V(0,1,0),-l.side*l.open));
+const swingAngle=(l,p)=>Math.atan2(HZ-p.z,-l.side*(p.x-l.side*3));
+let eWas=false;
+function gateStep(headPos,vr,dt){
+  const press=!vr&&keys.KeyE&&!eWas;eWas=keys.KeyE;
+  for(const l of portals){let a=l.open;
+    l.drag.forEach((d,i)=>{if(d===null)return;if(!squeezed[i]){l.drag[i]=null;return}
+      const now=swingAngle(l,me.hands[i].position);a+=now-d;l.drag[i]=now});
+    if(press&&Math.hypot(headPos.x,headPos.z-HZ)<4)l.target=l.open>.8?0:1.7;
+    if(l.target!==null){a+=Math.sign(l.target-a)*Math.min(Math.abs(l.target-a),dt*1.2);if(a===l.target)l.target=null}
+    a=Math.max(0,Math.min(1.7,a));if(a===l.open)continue;
+    const d=along(l,a),rx=headPos.x-l.side*3,rz=headPos.z-HZ,t=Math.max(0,Math.min(3,rx*d.x+rz*d.z));
+    if(Math.hypot(rx-d.x*t,rz-d.z*t)>.4)setLeaf(l,a)}} // never swings into you
+// ---- round changing room in the corner tower ----
+const room=new T.Group();scene.add(room);
+const wallMat=dstone.clone();wallMat.side=T.DoubleSide;const floorMat=timber.clone();floorMat.side=T.DoubleSide;
+const rad=Math.PI/180; // angles: 0 = south, 90 = east (behind the mirror), 225 = doorway
+const arc=(to,a,b,y0=0,y1=3.4,m=wallMat)=>{const o=new T.Mesh(masonry(new T.CylinderGeometry(2.4,2.4,y1-y0,32,1,true,a*rad,(b-a)*rad),2.4,a*rad,(b-a)*rad,y0,y1-y0),m);o.position.set(8,(y0+y1)/2,-14);to.add(o);return o};
+arc(room,158,207);arc(room,243,382);arc(room,207,243,2.5,3.4);
+for(let a=0;a<360;a+=12)if(Math.abs(a-225)>22)solids.push([8+2.4*Math.sin(a*rad),-14+2.4*Math.cos(a*rad),.28,.28,3.4,0]);
+for(const y of[.03,3.38]){const shape=new T.Shape();
+  for(let a=158;a<=382;a+=8){const px=2.4*Math.sin(a*rad),pz=2.4*Math.cos(a*rad);a===158?shape.moveTo(px,pz):shape.lineTo(px,pz)}
+  const o=new T.Mesh(new T.ShapeGeometry(shape),floorMat);o.rotation.x=Math.PI/2;o.position.set(8,y,-14);room.add(o)}
+{const lamp=new T.PointLight(0xffd9a0,.9,6);lamp.position.set(7.4,2.9,-14);scene.add(lamp)}
+// outer wall behind the mirror, seen from outside the room
+const backing=new T.Group();scene.add(backing);arc(backing,22,158);
+const back=new T.Mesh(masonry(new T.PlaneGeometry(4.46,3.4),1,0,4.46,0,3.4),wallMat);back.rotation.y=-Math.PI/2;back.position.set(8.96,1.7,-14);backing.add(back);
+// ---- colour levers: red, green and blue, 0 to 9 like Gorilla Tag ----
+const myFur=FUR.clone();myFur.onBeforeCompile=FUR.onBeforeCompile;
+const dyed=[];
+for(const ape of[me,twin])ape.traverse(o=>{if(!o.isMesh)return;
+  if(o.material===FUR)o.material=myFur;
+  else if(o.material===skinMat){o.geometry=o.geometry.clone();const c=o.geometry.attributes.color,list=[];
+    for(let k=0;k<c.count;k++)if(Math.abs(c.getX(k)-FUR.color.r)<.001)list.push(k);dyed.push({c,list})}});
+const level=[0,0,0];
+function dye(){const col=new T.Color(...level.map(v=>.06+v/9*.9)).convertSRGBToLinear();myFur.color.copy(col);
+  for(const{c,list}of dyed){for(const k of list)c.setXYZ(k,col.r,col.g,col.b);c.needsUpdate=true}}
+const levers=[0xd12b2b,0x2fae46,0x2f62d9].map((hex,n)=>{const z=LZ+(n-1)*.2,m=mat(hex);m.emissive.copy(m.color);m.emissiveIntensity=.35;
+  const plate=new T.Mesh(new T.BoxGeometry(.04,.4,.18),iron_);plate.position.set(5.92,1.02,z);room.add(plate);
+  const stick=rod(room,iron_,.014,.014),knob=ball(room,m,.045,6.06,1.14,z);
+  const p=panel(128,96),num=new T.Sprite(new T.SpriteMaterial({map:p.t}));num.scale.set(.15,.11,1);num.position.set(5.98,1.34,z);room.add(num);
+  write(p,'0','#f6ecd2');
+  return{z,m,knob,stick,p,y:1.14,grip:null,done:false}});
+// the reflection: a mirrored copy of the room behind the glass
+const image=room.clone();image.scale.x=-1;image.position.x=2*MX;scene.add(image);
+arc(image,207,243,0,2.5,new T.MeshBasicMaterial({color:0x0b0810,side:T.DoubleSide}));
+function pull(n){level[n]=(level[n]+1)%10;write(levers[n].p,''+level[n],'#f6ecd2');dye()}
+function leverStep(headPos,vr){
+  const press=!vr&&keys.KeyE&&!leverE;leverE=keys.KeyE;
+  levers.forEach((l,n)=>{const g=l.grip;
+    if(g&&squeezed[g.i]){l.y=Math.max(.9,Math.min(1.14,g.start+me.hands[g.i].position.y-g.hand));
+      if(!l.done&&l.y<.95){l.done=true;pull(n);buzz(g.i,pads_[g.i])}}
+    else{l.grip=null;l.done=false;l.y+=(1.14-l.y)*.15}
+    l.knob.position.y=l.y;stretch(l.stick,V(5.91,1,l.z),l.knob.position)});
+  room.children.forEach((r,i)=>{const o=image.children[i];o.position.copy(r.position);o.quaternion.copy(r.quaternion);o.scale.copy(r.scale)});
+  image.visible=twin.visible;backing.visible=!twin.visible;
+  if(press){const l=levers.reduce((a,b)=>Math.abs(b.z-headPos.z)<Math.abs(a.z-headPos.z)?b:a);
+    if(Math.hypot(headPos.x-6.06,headPos.z-l.z)<.9)pull(levers.indexOf(l))}}
+let leverE=false;
+
 const clock=new T.Clock();
 R.setAnimationLoop(()=>{
   const dt=Math.min(clock.getDelta(),.05),vr=R.xr.isPresenting;
@@ -534,7 +686,7 @@ R.setAnimationLoop(()=>{
   me.head.position.copy(headPos);me.head.rotation.y=hy;me.head.visible=false;
   me.hands.forEach((h,i)=>{h.position.copy(hands[i]);h.quaternion.copy(hq[i])});me.pose();
   const flip=p=>V(2*MX-p.x,p.y,p.z);
-  twin.visible=headPos.x<MX&&headPos.x>MX-6&&Math.abs(headPos.z)<2.5;
+  twin.visible=headPos.x<MX&&Math.hypot(headPos.x-8,headPos.z+14)<2.9&&headPos.y<3.4;
   twin.head.position.copy(flip(headPos));twin.head.rotation.y=-hy;
   twin.hands.forEach((h,i)=>{h.position.copy(flip(hands[1-i]));const r=hq[1-i];h.quaternion.set(r.x,-r.y,-r.z,r.w)});twin.pose();
 
@@ -542,6 +694,9 @@ R.setAnimationLoop(()=>{
   pads_=pads;
   fruitStep(hands,hq,pads,dt);
   questStep(headPos,hy,dt);
+  wildStep(headPos,dt);
+  gateStep(headPos,vr,dt);
+  leverStep(headPos,vr);
   flies.position.y=Math.sin(clock.elapsedTime*.7)*.2;
   sky.position.copy(headPos);
   sun.target.position.set(headPos.x,0,headPos.z);sun.position.set(headPos.x+14,26,headPos.z+18);
