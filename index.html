@@ -429,7 +429,7 @@ const buzz=(i,p)=>{const a=p&&p.hapticActuators;if(a&&a[0])a[0].pulse(.5,50)};
 let pads_=[];
 function grab(i,h){if(death)return;
   const guard=knights.find(k=>!down.has(k)&&Math.hypot(h.x-k.x-.43,h.z+12.55)<.25&&h.y<1.9);if(guard){death={guard,t:0};return}
-  const piece=snapBone(h);if(piece){held[i]=piece;piece.state='held';buzz(i,pads_[i]);return}const other=held[1-i];
+  const pick=snapBone(h);if(pick){tugs[i]={from:h.clone(),pick,beat:0};buzz(i,pads_[i]);return}const other=held[1-i];
   if(pack.state==='worn'&&h.distanceTo(zone)<.4){if(!bagOpen){held[i]=pack;pack.state='held';buzz(i,pads_[i]);return}}
   let best=null,d=.3;for(const f of fruits){const dist=f.g.position.distanceTo(h);if(!['gone','used','packed','worn'].includes(f.state)&&f!==other&&dist<d){best=f;d=dist}}
   if(best){if(bag.includes(best))bag.splice(bag.indexOf(best),1);held[i]=best;best.state='held';buzz(i,pads_[i])}else if(levers.some(l=>l.knob.position.distanceTo(h)<.25)){const l=levers.reduce((a,b)=>b.knob.position.distanceTo(h)<a.knob.position.distanceTo(h)?b:a);l.grip={i,start:l.y,hand:h.y};buzz(i,pads_[i])}
@@ -667,8 +667,25 @@ const button=sign(.45,g=>{g.fillStyle='#12080ae8';g.fillRect(40,40,432,112);g.st
   g.font='76px Creepster, fantasy';g.fillStyle='#e9dcc4';g.shadowColor='#ff2a2a';g.shadowBlur=20;g.fillText('RESPAWN',256,100)});
 const bone=mat(0xe8e2cf),socket=mat(0x0b0807);bone.emissive.copy(bone.color);bone.emissiveIntensity=.2;
 let rag=null;
+{bone.color.set(0xcdbd94).convertSRGBToLinear();bone.emissive.copy(bone.color);bone.emissiveIntensity=.12;bone.map=bone.bumpMap=tex('speck');bone.bumpScale=.006;bone.roughness=.75}
+// profile of a long bone: knobby ends and a thin shaft, 1 unit long
+const shaft=(r,prof)=>new T.LatheGeometry(prof.map(([w,y])=>new T.Vector2(w*r,y)),12);
+const LONG=[[0,-.5],[1.5,-.48],[1.8,-.43],[1.2,-.37],[.75,-.22],[.65,0],[.8,.24],[1.1,.37],[1.7,.43],[1.4,.48],[0,.5]];
+const SPINE=[[0,-.5],...[...Array(6)].flatMap((_,k)=>{const y=-.46+k*.17;return[[1.7,y],[1.7,y+.08],[.6,y+.1],[.6,y+.15]]}),[0,.5]];
 function skull(){const g=new T.Group(),b=(m,r,x,y,z,a=1,c=1,d=1)=>ball(g,m,r,x,y,z,a,c,d);
-  b(bone,.14,0,0,0);b(bone,.075,0,-.1,-.07,1.1,.7,1);for(const t of[-1,1])b(socket,.035,t*.05,.01,-.12);return g}
+  b(bone,.13,0,.025,.02,1,.95,1.1);b(bone,.045,0,.11,.04,.35,1.2,2.2); // cranium and crest
+  for(const t of[-1,1]){b(bone,.035,t*.052,.045,-.1,1.6,.55,.9);b(socket,.032,t*.047,.008,-.108,1.15,.95,.6);b(bone,.03,t*.092,-.03,-.075,.7,.8,1.4);
+    b(socket,.01,t*.011,-.043,-.153,.7,1.6,.6)}
+  b(bone,.06,0,-.065,-.095,1.15,.75,1.3);b(bone,.05,0,-.135,-.09,1.2,.45,1.3);b(socket,.045,0,-.103,-.1,1.15,.35,1.3); // jaws and mouth
+  for(let k=-3;k<=3;k++){const x=k*.015,z=-.165+Math.abs(k)*.007,fang=Math.abs(k)===2;
+    for(const t of[1,-1]){const o=new T.Mesh(new T.ConeGeometry(fang?.009:.007,fang?.038:.019,6),bone);o.position.set(x,-.103+t*(fang?.006:.012),z+(t<0?.006:0));o.rotation.x=t>0?Math.PI:0;g.add(o)}}
+  return g}
+function handBones(side){const g=new T.Group();ball(g,bone,.032,0,0,0,1.2,.6,1);
+  for(const k of[-1,0,1]){const a=V(k*.022,0,-.015),b=V(k*.048,-.008,-.075),c=V(k*.062,-.022,-.118);
+    for(const[p,q]of[[a,b],[b,c]]){const m=rod(g,bone,.008,.006);stretch(m,p,q);ball(g,bone,.011,q.x,q.y,q.z)}}
+  const m=rod(g,bone,.011,.007);stretch(m,V(-side*.025,0,0),V(-side*.085,-.015,-.045));return g}
+function pelvis(){const g=new T.Group();for(const t of[-1,1]){const o=ball(g,bone,.085,t*.075,.015,.01,1,.85,.3);o.rotation.set(.3,t*.5,-t*.5);ball(g,socket,.022,t*.06,-.035,-.02)}
+  ball(g,bone,.05,0,-.03,.02,1,1.2,.8);return g}
 function dropBone(g){scene.add(g);const it={item:'bone',g,state:'shelf',vel:V(),wait:0};fruits.push(it);rag.loose.push(it);return it}
 function clearRag(){if(!rag)return;for(const o of rag.meshes)scene.remove(o);
   for(const it of rag.loose){scene.remove(it.g);for(const list of[fruits,bag]){const k=list.indexOf(it);if(k>=0)list.splice(k,1)}held.forEach((f,i)=>{if(f===it)held[i]=null})}rag=null}
@@ -679,10 +696,12 @@ function makeRag(at,yaw){clearRag();const q=new T.Quaternion().setFromAxisAngle(
   rag={pts,links:[],bones:[],ribs:[],meshes:[],loose:[],head:skull()};
   const link=(a,b)=>rag.links.push({a,b,len:pts[a].p.distanceTo(pts[b].p)});
   for(const[a,b,rad,snap]of[[0,1,.035,0],[1,2,.03,0],[1,3,.025,1],[1,4,.025,1],[3,5,.028,1],[4,6,.028,1],[5,7,.024,1],[6,8,.024,1]]){
-    link(a,b);const m=rod(scene,bone,rad,rad);rag.meshes.push(m);rag.bones.push({a,b,m,snap,rad})}
+    link(a,b);const m=rod(scene,bone,rad,rad);m.geometry=shaft(rad,a<3&&b<3?SPINE:LONG);rag.meshes.push(m);rag.bones.push({a,b,m,snap,rad})}
   link(0,3);link(0,4);link(3,4);link(0,2); // hidden braces keep the body's shape
-  for(let k=0;k<4;k++){const m=new T.Mesh(new T.TorusGeometry(.16-k*.015,.016,6,20),bone);scene.add(m);rag.meshes.push(m);rag.ribs.push({m,t:.9-k*.18})}
-  scene.add(rag.head);rag.meshes.push(rag.head)}
+  for(let k=0;k<4;k++){const w=.17-k*.014,m=new T.Group(),hoop=new T.Mesh(new T.TorusGeometry(w,.011,8,28,Math.PI*1.82),bone);hoop.rotation.z=-Math.PI*.41;m.add(hoop);
+    ball(m,bone,.022,0,w*.96,0,.8,1.4,.8);scene.add(m);rag.meshes.push(m);rag.ribs.push({m,t:.9-k*.18})}
+  scene.add(rag.head);rag.meshes.push(rag.head);
+  rag.hips=pelvis();rag.palms=[handBones(-1),handBones(1)];for(const o of[rag.hips,...rag.palms]){scene.add(o);rag.meshes.push(o)}}
 function ragStep(dt){if(!rag)return;const{pts}=rag;
   for(const n of pts){const v=n.p.clone().sub(n.old).multiplyScalar(.98).clampLength(0,.12);n.old.copy(n.p);n.p.add(v);n.p.y-=9.8*dt*dt}
   for(let k=0;k<6;k++){for(const l of rag.links){const a=pts[l.a].p,b=pts[l.b].p,d=b.clone().sub(a),n=d.length()||1;d.multiplyScalar((n-l.len)/n*.5);a.add(d);b.sub(d)}
@@ -691,15 +710,25 @@ function ragStep(dt){if(!rag)return;const{pts}=rag;
   const up=pts[1].p.clone().sub(pts[0].p).normalize(),side=pts[4].p.clone().sub(pts[3].p);side.addScaledVector(up,-side.dot(up)).normalize();
   const basis=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(side,up,side.clone().cross(up)));
   for(const r of rag.ribs){r.m.position.lerpVectors(pts[0].p,pts[1].p,r.t);r.m.quaternion.copy(basis);r.m.rotateX(Math.PI/2);r.m.scale.set(1,.7,1)}
-  if(rag.head){rag.head.position.copy(pts[2].p);rag.head.quaternion.copy(basis)}}
+  if(rag.head){rag.head.position.copy(pts[2].p);rag.head.quaternion.copy(basis)}
+  rag.hips.position.copy(pts[0].p);rag.hips.quaternion.copy(basis);
+  rag.palms.forEach((o,i)=>{const arm=rag.bones.find(b=>b.b===7+i);o.visible=!!arm;o.position.copy(pts[7+i].p);
+    o.quaternion.setFromUnitVectors(V(0,0,-1),pts[7+i].p.clone().sub(pts[5+i].p).normalize())})}
 // grip a skull, arm or rib to break it off
 function snapBone(h){if(!rag)return null;
   const take=(m,kind)=>{rag.meshes.splice(rag.meshes.indexOf(m),1);const it=dropBone(m);it.kind=kind;return it};
-  if(rag.head&&rag.head.position.distanceTo(h)<.2){const m=rag.head;rag.head=null;return take(m,'skull')}
-  for(let k=rag.bones.length-1;k>=0;k--){const b=rag.bones[k];if(!b.snap||b.m.position.distanceTo(h)>.17)continue;
-    rag.bones.splice(k,1);rag.links=rag.links.filter(l=>!(l.a===b.a&&l.b===b.b));return take(b.m)}
-  for(let k=0;k<rag.ribs.length;k++)if(rag.ribs[k].m.position.distanceTo(h)<.22){const m=rag.ribs[k].m;rag.ribs.splice(k,1);return take(m,'rib')}
+  // returns a function that does the breaking, used once you have pulled hard enough
+  const head=rag.head;if(head&&head.position.distanceTo(h)<.2)return()=>{if(!rag||rag.head!==head)return null;rag.head=null;return take(head,'skull')};
+  for(const b of[...rag.bones].reverse()){if(!b.snap||b.m.position.distanceTo(h)>.17)continue;
+    return()=>{const k=rag?rag.bones.indexOf(b):-1;if(k<0)return null;rag.bones.splice(k,1);rag.links=rag.links.filter(l=>!(l.a===b.a&&l.b===b.b));return take(b.m)}}
+  for(const r of rag.ribs)if(r.m.position.distanceTo(h)<.22)return()=>{const k=rag?rag.ribs.indexOf(r):-1;if(k<0)return null;rag.ribs.splice(k,1);return take(r.m,'rib')};
   return null}
+const tugs=[null,null];
+function tugStep(dt){tugs.forEach((t,i)=>{if(!t)return;if(!squeezed[i]||held[i]){tugs[i]=null;return}
+  const h=me.hands[i].position,pull=h.distanceTo(t.from);
+  if((t.beat-=dt)<0&&pull>.08){t.beat=.12;buzz(i,pads_[i])} // it rattles as it strains
+  if(rag){let n=rag.pts[0];for(const q of rag.pts)if(q.p.distanceTo(t.from)<n.p.distanceTo(t.from))n=q;n.p.lerp(h,.03)}
+  if(pull>.45){tugs[i]=null;const it=t.pick();if(it){held[i]=it;it.state='held';buzz(i,pads_[i])}}})}
 // ---- branches you can pull off trees ----
 spots.forEach(([x,z,thick],i)=>{if(i%3&&Math.max(Math.abs(x),Math.abs(z))>32)return;
   const a=i*2.1,g=new T.Group(),limb=rod(g,timber,.035,.015);stretch(limb,V(-.3,-.05,0),V(.3,.05,0));
@@ -839,6 +868,7 @@ R.setAnimationLoop(()=>{
   leverStep(headPos,vr);
   deathStep(headPos,hy,dt);
   craftStep(headPos,dt);
+  tugStep(dt);
   flies.position.y=Math.sin(clock.elapsedTime*.7)*.2;
   sky.position.copy(headPos);
   sun.target.position.set(headPos.x,0,headPos.z);sun.position.set(headPos.x+14,26,headPos.z+18);
