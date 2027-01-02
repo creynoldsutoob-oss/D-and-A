@@ -518,7 +518,7 @@ function questStep(headPos,hy,dt){
   king.pose();
   // hold fruit to your mouth for 2 seconds to eat it
   const mouth=rel(0,-.12,-.16);crumbT-=dt;
-  held.forEach((f,i)=>{if(!f||f.item||f.g.position.distanceTo(mouth)>.32){eat[i]=0;if(f)f.g.scale.setScalar(1);return}
+  held.forEach((f,i)=>{if(!f||f.item||f.g.position.distanceTo(mouth)>.32){eat[i]=0;if(f&&!f.item)f.g.scale.setScalar(1);return}
     eat[i]+=dt;
     if(crumbT<0){crumbT=.12;buzz(i,pads_[i]);for(let k=0;k<4;k++){const o=new T.Mesh(new T.SphereGeometry(.008+Math.random()*.008,6,4),new T.MeshBasicMaterial({color:FRUIT[f.kind].juice}));
       o.position.copy(rel((Math.random()-.5)*.08,-.14,-.3));scene.add(o);crumbs.push({o,age:0,v:V((Math.random()-.5)*.6,Math.random()*.4,(Math.random()-.5)*.6)})}}
@@ -655,6 +655,8 @@ function leverStep(headPos,vr){
     if(Math.hypot(headPos.x-6.06,headPos.z-l.z)<.9)pull(levers.indexOf(l))}}
 let leverE=false;
 
+const flash=new T.Mesh(new T.SphereGeometry(.3,16,12),new T.MeshBasicMaterial({color:0xc00000,side:T.BackSide,transparent:true,depthTest:false,depthWrite:false}));
+flash.renderOrder=8;flash.visible=false;scene.add(flash);
 let death=null;const SPAWN=rig.position.clone(),ghostRig=V();
 function sign(w,draw){const p=panel(512,192),o=new T.Sprite(new T.SpriteMaterial({map:p.t,depthTest:false,transparent:true}));
   o.renderOrder=9;o.scale.set(w,w*.375,1);o.visible=false;scene.add(o);
@@ -741,9 +743,19 @@ function deathStep(headPos,hy,dt){
   if(!death)return;const d=death,turn=new T.Quaternion().setFromAxisAngle(V(0,1,0),d.yaw===undefined?hy:d.yaw),g=d.guard.g;d.t+=dt;
   if(d.yaw===undefined){ // the stab
     if(!d.at){d.at=headPos.clone();d.rest=d.guard.spear.map(o=>[o.position.clone(),o.quaternion.clone()])}
-    const k=Math.min(1,d.t/.35),tip=d.at.clone().add(V(0,-.3,0)).sub(g.position),dir=tip.clone().sub(V(0,1,0)).normalize();
-    d.guard.spear.forEach((o,i)=>{o.position.lerpVectors(d.rest[i][0],tip.clone().addScaledVector(dir,i?-.15:-1),k);o.quaternion.setFromUnitVectors(V(0,1,0),dir)});
-    if(d.t<.6)return;
+    const base=V(d.guard.x,0,-12.7),aim=d.at.clone().add(V(0,-.3,0)),flatDir=aim.clone().sub(base).setY(0).normalize();
+    const ease=(a,b)=>{const t=Math.max(0,Math.min(1,(d.t-a)/(b-a)));return t*t*(3-2*t)},wind=ease(0,.45),thrust=ease(.5,.62);
+    g.rotation.set(thrust*.25-wind*(1-thrust)*.18,Math.atan2(flatDir.x,flatDir.z)*wind,0,'YXZ');
+    g.position.copy(base).addScaledVector(flatDir,thrust*.35-wind*(1-thrust)*.12);g.updateMatrixWorld(true);
+    const from=g.localToWorld(V(.43,1,.15)),dir=aim.clone().sub(from).normalize();
+    // tip pulls back during the wind-up, then shoots into your chest
+    const tip=from.clone().addScaledVector(dir,.35).lerp(aim,thrust);
+    d.guard.spear.forEach((o,i)=>{const want=g.worldToLocal(tip.clone().addScaledVector(dir,i?-.15:-1)),
+        turn=new T.Quaternion().setFromUnitVectors(V(0,1,0),g.worldToLocal(tip.clone()).sub(g.worldToLocal(tip.clone().sub(dir))).normalize());
+      o.position.lerpVectors(d.rest[i][0],want,wind);o.quaternion.copy(d.rest[i][1]).slerp(turn,wind)});
+    if(thrust>.9){if(!d.hit){d.hit=true;pads_.forEach((p,i)=>buzz(i,p))}flash.visible=true;flash.position.copy(headPos);flash.material.opacity=Math.max(0,.75-(d.t-.6)*1.2)}
+    if(d.t<1.1)return;
+    flash.visible=false;g.position.copy(base);g.rotation.set(0,0,0);
     d.guard.spear.forEach((o,i)=>{o.position.copy(d.rest[i][0]);o.quaternion.copy(d.rest[i][1])});
     d.yaw=hy;d.t=0;makeRag(d.at,hy);
     // float up and back so you can see yourself
@@ -775,13 +787,24 @@ block(TX,TZ,1.2,.8,.62,.72,timber);for(const a of[-.5,.5])for(const c of[-.3,.3]
 block(-7.5,-12.8,.35,.35,0,.6,dstone);
 {const p=panel(512,256);write(p,'Undead hammer: skull + rib | Wooden axe: 4 branches | Set them on the table and hit it with the hammer','#efe3c0');
   const o=new T.Sprite(new T.SpriteMaterial({map:p.t}));o.position.set(TX,1.9,TZ);o.scale.set(1.3,.65,1);scene.add(o)}
-function tool(kind){const g=new T.Group(),steel=mat(kind==='undead'?0xe8e2cf:0x8a8f99);
-  const add=(w,h,d,m,x,y,z)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);g.add(o)};
-  add(.04,.04,.42,kind==='undead'?steel:timber,0,0,-.14);
-  if(kind==='hammer')add(.2,.09,.09,steel,0,0,-.36);
-  else if(kind==='axe'){add(.16,.04,.13,timber,.08,0,-.34);add(.03,.045,.18,timber,.17,0,-.34)}
-  else{ball(g,steel,.11,0,0,-.4);for(const t of[-1,1]){ball(g,socket,.028,t*.04,.085,-.43);const h=rod(g,steel,.004,.035);stretch(h,V(t*.1,0,-.4),V(t*.22,.03,-.42))}
-    const eye=new T.PointLight(0x66ff99,.6,2);eye.position.set(0,.1,-.4);g.add(eye)}
+function tool(kind){const g=new T.Group(),steel=mat(0x9aa0aa),edge=mat(0xd7dce4),leather=mat(0x4a2a18);
+  for(const m of[steel,edge]){m.metalness=.75;m.roughness=m===edge?.18:.4}
+  const add=(geo,m,x,y,z)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;g.add(o);return o};
+  const stick=(m,r0,r1,z0,z1,n=12)=>{const o=add(new T.CylinderGeometry(r1,r0,z0-z1,n),m,0,0,(z0+z1)/2);o.rotation.x=-Math.PI/2;return o};
+  const wraps=()=>{for(let k=0;k<7;k++)add(new T.TorusGeometry(.024,.006,6,14),leather,0,0,.05-k*.022).rotation.y=(k%2?.15:-.15)};
+  if(kind==='undead'){stick(bone,.01,.01,.07,-.34).geometry=shaft(.018,LONG).scale(1,.41,1);wraps();
+    const h=skull();h.scale.setScalar(.8);h.position.set(0,0,-.41);h.rotation.x=-Math.PI/2;g.add(h);
+    const glow=new T.MeshBasicMaterial({color:0x66ff99});for(const t of[-1,1]){add(new T.SphereGeometry(.012,10,8),glow,t*.038,.09,-.416);
+      for(const[z,a]of[[-.36,1.35],[-.45,1.75]]){const sp=add(new T.ConeGeometry(.017,.16,8),bone,t*.15,0,z);sp.rotation.z=-t*a}}
+    const eye=new T.PointLight(0x66ff99,.6,2);eye.position.set(0,.12,-.41);g.add(eye)}
+  else{stick(timber,.022,.018,.07,-.4);wraps();add(new T.SphereGeometry(.03,14,10),steel,0,0,.08);
+    if(kind==='hammer'){add(new T.BoxGeometry(.09,.09,.09),steel,0,0,-.36);for(const t of[-1,1]){const f=add(new T.CylinderGeometry(.05,.058,.07,8),steel,t*.08,0,-.36);f.rotation.z=-t*Math.PI/2;
+        const cap=add(new T.CylinderGeometry(.043,.05,.012,8),edge,t*.121,0,-.36);cap.rotation.z=-t*Math.PI/2}}
+    else{const blade=(pts,m,t)=>{const sh=new T.Shape();pts(sh);const geo=new T.ExtrudeGeometry(sh,{depth:t,bevelEnabled:true,bevelSize:.006,bevelThickness:.005,bevelSegments:2});
+        geo.translate(0,0,-t/2);add(geo,m,0,0,-.35).rotation.x=Math.PI/2};
+      blade(p=>{p.moveTo(-.03,-.04);p.lineTo(.05,-.035);p.quadraticCurveTo(.1,-.05,.16,-.11);p.quadraticCurveTo(.21,0,.16,.11);p.quadraticCurveTo(.1,.05,.05,.035);p.lineTo(-.03,.04)},steel,.024);
+      blade(p=>{p.moveTo(.16,-.11);p.quadraticCurveTo(.21,0,.16,.11);p.quadraticCurveTo(.175,0,.16,-.11)},edge,.012);
+      for(const z of[-.31,-.39])add(new T.TorusGeometry(.024,.008,6,14),leather,0,0,z)}}
   scene.add(g);const it={item:kind,g,state:'shelf',vel:V(),wait:0};fruits.push(it);return it}
 const smith=tool('hammer');smith.g.position.set(-7.5,.65,-12.7);
 let questWait=0;const prevTip=[null,null],down=new Map();
@@ -806,6 +829,16 @@ function craftStep(headPos,dt){
   const atKing=Math.hypot(headPos.x,headPos.z+24.5)<5;
   if(stage===2&&atKing&&(questWait+=dt)>6){stage=3;show(paper,0,.68,-23.7);say('One more task: craft a wooden axe from 4 branches, then show it to me.')}
   else if(stage===3&&atKing&&held.some(f=>f&&f.item==='axe')){stage=4;say('A fine axe! You are a true friend of the kingdom.')}}
+
+// ---- whatever you hold turns and moves with your wrist ----
+const holding=[null,null];
+function followStep(hy){held.forEach((f,i)=>{if(!f){holding[i]=null;return}
+  const hand=me.hands[i].quaternion;
+  if(['hammer','undead','axe'].includes(f.item))return; // tools already sit in your grip
+  if(!holding[i]||holding[i].f!==f){if(f.item==='paper')f.g.rotation.set(0,hy,0); // picked up facing you
+    holding[i]={f,rel:hand.clone().invert().multiply(f.g.quaternion)}}
+  f.g.quaternion.copy(hand).multiply(holding[i].rel);
+  if(f.item==='paper')f.g.position.copy(me.hands[i].position).add(V(i?-.12:.12,.14,0).applyQuaternion(f.g.quaternion))})}
 
 const clock=new T.Clock();
 R.setAnimationLoop(()=>{
@@ -869,6 +902,7 @@ R.setAnimationLoop(()=>{
   deathStep(headPos,hy,dt);
   craftStep(headPos,dt);
   tugStep(dt);
+  followStep(hy);
   flies.position.y=Math.sin(clock.elapsedTime*.7)*.2;
   sky.position.copy(headPos);
   sun.target.position.set(headPos.x,0,headPos.z);sun.position.set(headPos.x+14,26,headPos.z+18);
